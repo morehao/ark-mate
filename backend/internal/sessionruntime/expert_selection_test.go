@@ -42,8 +42,8 @@ func TestCreateSessionWithExpertMaterializes(t *testing.T) {
 
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd:          t.TempDir(),
-		Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("data-analyst")},
+		Cwd:            t.TempDir(),
+		Capabilities:   &dtosession.CapabilitiesReq{Expert: ptrOf("data-analyst")},
 	})
 	if err != nil {
 		t.Fatalf("带专家创建应成功: %v", err)
@@ -96,7 +96,7 @@ func TestCreateSessionExplicitEmptyBeatsExpertRecommendation(t *testing.T) {
 
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(),
+		Cwd:            t.TempDir(),
 		Capabilities: &dtosession.CapabilitiesReq{
 			Expert: ptrOf("rec3"),
 			Skills: ptrOf([]string{}), // 明确一个都不要
@@ -129,8 +129,8 @@ func TestCreateSessionExpertSkipsUnreachableRecommendation(t *testing.T) {
 
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd:          t.TempDir(),
-		Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("mixed")},
+		Cwd:            t.TempDir(),
+		Capabilities:   &dtosession.CapabilitiesReq{Expert: ptrOf("mixed")},
 	})
 	if err != nil {
 		t.Fatalf("推荐里有不可达项不应阻断创建: %v", err)
@@ -155,7 +155,7 @@ func TestCreateSessionRejectsUnknownOrDisabledExpert(t *testing.T) {
 
 	_, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("ghost")},
+		Cwd:            t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("ghost")},
 	})
 	if err == nil || numericCode(err) != 40401 || !strings.Contains(err.Error(), "未知 expert") {
 		t.Fatalf("未知专家应 40401（expert_not_found），got %v (code=%d)", err, numericCode(err))
@@ -163,7 +163,7 @@ func TestCreateSessionRejectsUnknownOrDisabledExpert(t *testing.T) {
 
 	_, err = svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("off")},
+		Cwd:            t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("off")},
 	})
 	if err == nil || numericCode(err) != 40001 || !strings.Contains(err.Error(), "已被禁用") {
 		t.Fatalf("禁用专家应 40001（expert_disabled），got %v (code=%d)", err, numericCode(err))
@@ -181,7 +181,7 @@ func TestCreateSessionExpertSnapshotDoesNotDrift(t *testing.T) {
 
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("snap")},
+		Cwd:            t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("snap")},
 	})
 	if err != nil {
 		t.Fatalf("创建: %v", err)
@@ -237,7 +237,7 @@ func TestWorkspaceDefaultExpertBoundary(t *testing.T) {
 	// capabilities:{} → 声明了但什么都不限制，**不吃**工作空间默认专家。
 	declared, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Capabilities: &dtosession.CapabilitiesReq{},
+		Capabilities:   &dtosession.CapabilitiesReq{},
 	})
 	if err != nil {
 		t.Fatalf("capabilities:{} 应能建会话: %v", err)
@@ -281,7 +281,7 @@ func TestCreateSessionExpertMissingAfterDelete(t *testing.T) {
 
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("gone")},
+		Cwd:            t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{Expert: ptrOf("gone")},
 	})
 	if err != nil {
 		t.Fatalf("创建: %v", err)

@@ -196,7 +196,7 @@ func TestCreateSessionRejectsUnreachableWithoutSideEffects(t *testing.T) {
 
 	_, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Capabilities: &dtosession.CapabilitiesReq{Skills: ptrOf([]string{"ghost"})},
+		Capabilities:   &dtosession.CapabilitiesReq{Skills: ptrOf([]string{"ghost"})},
 	})
 	if err == nil {
 		t.Fatal("不可达 id 应被拒")
@@ -227,7 +227,7 @@ func TestCreateSessionRejectsUnreachableWithoutSideEffects(t *testing.T) {
 	// 可达的选定则一切照常。
 	res, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Capabilities: &dtosession.CapabilitiesReq{Mcps: ptrOf([]string{"fs"})},
+		Capabilities:   &dtosession.CapabilitiesReq{Mcps: ptrOf([]string{"fs"})},
 	})
 	if err != nil {
 		t.Fatalf("可达选定应建会话成功: %v", err)
@@ -319,7 +319,7 @@ func TestCreateSessionDeclaredEmptySelectionWorks(t *testing.T) {
 
 	declared, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{},
+		Cwd:            t.TempDir(), Capabilities: &dtosession.CapabilitiesReq{},
 	})
 	if err != nil {
 		t.Fatalf("空选定应能建会话: %v", err)
@@ -365,8 +365,8 @@ func TestCreateSessionDeclaredEmptySelectionWorks(t *testing.T) {
 	// `{skills:[],mcps:[]}` = 明确一个都不要 → 回显两个空数组，且是**另一个代际**。
 	none, err := svc.CreateSession(ctx, dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd:          t.TempDir(),
-		Capabilities: &dtosession.CapabilitiesReq{Skills: ptrOf([]string{}), Mcps: ptrOf([]string{})},
+		Cwd:            t.TempDir(),
+		Capabilities:   &dtosession.CapabilitiesReq{Skills: ptrOf([]string{}), Mcps: ptrOf([]string{})},
 	})
 	if err != nil {
 		t.Fatalf("显式空数组应能建会话: %v", err)
