@@ -101,10 +101,10 @@ const (
 	MaxAppTagRunes         = 20
 	MaxAppIDLen            = 64
 	// 使用说明三字段（v42）：tagline 一句话能力句；examples 可直接发送的示例话术；usage_guide 用法正文。
-	MaxAppTaglineRunes     = 40
-	MaxAppExamples         = 6
-	MaxAppExampleRunes     = 100
-	MaxAppUsageGuideRunes  = 600
+	MaxAppTaglineRunes    = 40
+	MaxAppExamples        = 6
+	MaxAppExampleRunes    = 100
+	MaxAppUsageGuideRunes = 600
 	// MaxAppMembersPerKind 每类成员引用的上限（防失控巨链，R2）。
 	MaxAppMembersPerKind = 50
 	MaxAppEntities       = 16

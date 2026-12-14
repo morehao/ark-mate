@@ -48,17 +48,17 @@ type MarketSource struct {
 //   - installable type==dir && 来源根下目录存在 && 非「已装且版本相同」；
 //   - state       已装时的生命周期态（active/pending/off/failed/disposed；未装为空）。
 type MarketAppResp struct {
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
-	Icon     string        `json:"icon,omitempty"`
-	Summary  MarketSummary `json:"summary"`
-	Version  string        `json:"version"`
-	Homepage string        `json:"homepage,omitempty"`
-	Tags     []string      `json:"tags,omitempty"`
-	Source   MarketSource  `json:"source"`
-	Tagline  string        `json:"tagline,omitempty"`
-	Examples []string      `json:"examples,omitempty"`
-	UsageGuide string      `json:"usage_guide,omitempty"`
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Icon       string        `json:"icon,omitempty"`
+	Summary    MarketSummary `json:"summary"`
+	Version    string        `json:"version"`
+	Homepage   string        `json:"homepage,omitempty"`
+	Tags       []string      `json:"tags,omitempty"`
+	Source     MarketSource  `json:"source"`
+	Tagline    string        `json:"tagline,omitempty"`
+	Examples   []string      `json:"examples,omitempty"`
+	UsageGuide string        `json:"usage_guide,omitempty"`
 
 	Installed   bool   `json:"installed"`
 	Enabled     bool   `json:"enabled"`

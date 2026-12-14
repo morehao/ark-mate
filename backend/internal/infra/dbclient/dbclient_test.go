@@ -138,7 +138,7 @@ func TestOpenNamedMemoryIsShared(t *testing.T) {
 //     退化成 SQLITE_BUSY）；
 //   - `foreign_keys=1` **不是 golib 注入的**，是 wasm 构建带的 `SQLITE_DEFAULT_FOREIGN_KEYS=1`
 //     ——即 DDL 里的 REFERENCES 从"写了也不生效"变回**真的会咬人**（孤儿行会被拒）；
-//   - `journal_mode` 仍是 SQLite 默认的 `delete`：我们不注入 WAL（要 WAL 得自己往 URL 上
+//   - `journal_mode` 仍是 SQLite 默认的 `delete`：我们不注入 WAL（要 WAL 得自己往 DSN 上
 //     加 `_pragma=journal_mode(WAL)`，只影响那个句柄）。
 func TestOpenConnectionPragmasFollowGolibAndDriver(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "mate.db"))
@@ -179,7 +179,7 @@ func TestOpenConnectionPragmasFollowGolibAndDriver(t *testing.T) {
 	}
 }
 
-// TestOpenReadOnly 只读 URL（`?mode=ro`）必须能开、能读、不能写。
+// TestOpenReadOnly 只读 DSN（`?mode=ro`）必须能开、能读、不能写。
 //
 // internal/persistence/store 的只读句柄就是走这条路（readonly.go），它是「只读体检」类能力的底座。
 func TestOpenReadOnly(t *testing.T) {

@@ -125,7 +125,7 @@ func TestCreateSessionByWorkspaceID(t *testing.T) {
 
 	res, err := r.svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		WorkspaceID: ws.ID,
+		WorkspaceID:    ws.ID,
 	})
 	if err != nil {
 		t.Fatalf("CreateSession(by id): %v", err)
@@ -143,7 +143,7 @@ func TestCreateSessionByWorkspaceID(t *testing.T) {
 	// 未知 id → 40401（前端据此刷新列表，而不是引导改路径）。
 	if _, err := r.svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		WorkspaceID: "wsp-nope",
+		WorkspaceID:    "wsp-nope",
 	}); gerrCode(t, err) != code.NotFound {
 		t.Fatalf("未知 workspace_id 应 40401，实际 %d", gerrCode(t, err))
 	}
@@ -165,7 +165,7 @@ func TestCreateSessionWorkspaceConflict(t *testing.T) {
 	// 不一致 → workspace_conflict（40001），且**零副作用**（不建会话、不写库）。
 	_, err = r.svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		WorkspaceID: wsA.ID, Cwd: dirB,
+		WorkspaceID:    wsA.ID, Cwd: dirB,
 	})
 	if err == nil {
 		t.Fatal("workspace_id 与 cwd 指向不同目录必须拒绝")
@@ -181,7 +181,7 @@ func TestCreateSessionWorkspaceConflict(t *testing.T) {
 	// 一致 → 放行（两条来源指向同一目录时不该被拦）。
 	res, err := r.svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		WorkspaceID: wsA.ID, Cwd: dirA,
+		WorkspaceID:    wsA.ID, Cwd: dirA,
 	})
 	if err != nil {
 		t.Fatalf("一致时应放行: %v", err)
@@ -321,7 +321,7 @@ func TestDeleteWorkspaceReleasesSessionsImmediately(t *testing.T) {
 
 	res, err := r.svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		WorkspaceID: ws.ID,
+		WorkspaceID:    ws.ID,
 	})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)

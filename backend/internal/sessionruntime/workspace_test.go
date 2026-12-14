@@ -235,7 +235,7 @@ func TestCreateSessionWorkspaceRejectedBeforeRuntime(t *testing.T) {
 
 	_, err := svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: "relative/not-absolute",
+		Cwd:            "relative/not-absolute",
 	})
 	if code := gerrCode(t, err); code != 40001 {
 		t.Fatalf("相对路径应 40001（请求拒绝），got %d: %v", code, err)
@@ -243,7 +243,7 @@ func TestCreateSessionWorkspaceRejectedBeforeRuntime(t *testing.T) {
 
 	_, err = svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: filepath.Join(t.TempDir(), "nope"),
+		Cwd:            filepath.Join(t.TempDir(), "nope"),
 	})
 	if code := gerrCode(t, err); code != 40001 {
 		t.Fatalf("不存在的路径应 40001，got %d: %v", code, err)
@@ -255,7 +255,7 @@ func TestCreateSessionWorkspaceRejectedBeforeRuntime(t *testing.T) {
 	}
 	_, err = svc.CreateSession(context.Background(), dtosession.SessionCreateReq{
 		PermissionMode: "workspace-write",
-		Cwd: f,
+		Cwd:            f,
 	})
 	if code := gerrCode(t, err); code != 40001 {
 		t.Fatalf("文件路径应 40001，got %d: %v", code, err)

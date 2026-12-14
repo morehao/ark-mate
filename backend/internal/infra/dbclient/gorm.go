@@ -17,11 +17,11 @@ import (
 	"github.com/morehao/golib/glog"
 	"gorm.io/gorm"
 
-	// SQLite dialector 直接取 golib 的封装（URL 归一化 + dialector 注册）。
+	// SQLite dialector 直接取 golib 的封装（DSN 归一化 + dialector 注册）。
 	//
 	// 与 glog 的 driver 不同，dbgorm 的 driver 是**数据面**的注册表：`dbgorm.New`
-	// 按 URL 前缀在注册表里匹配，不 import 具体驱动就报
-	// "no registered dialector matches url"。它属于本包自己的依赖，因此匿名引入
+	// 按 DSN 前缀在注册表里匹配，不 import 具体驱动就报
+	// "no registered dialector matches dsn"。它属于本包自己的依赖，因此匿名引入
 	// 留在这里（与 ark-go-starter 的 pkg/dbclient 一致）；日志出口的 driver 才归装配根。
 	//
 	// 驱动形态（2026-10-10 决策：用户明确选择"照字面用 golib 的 driver"；
@@ -60,7 +60,7 @@ import (
 const (
 	// serviceName ORM 日志里的服务名。
 	serviceName = "ark-mate"
-	// scheme 是 golib SQLite dialector 认领的 URL 前缀。
+	// scheme 是 golib SQLite dialector 认领的 DSN 前缀。
 	scheme = "sqlite://"
 	// memoryDB 是 SQLite 的内存库标记；空路径等价于它。
 	memoryDB = ":memory:"
@@ -78,7 +78,7 @@ func Open(path string) (*gorm.DB, error) {
 		path = memoryDB
 	}
 	db, err := dbgorm.New(&dbgorm.Config{
-		URL:          scheme + path,
+		DSN:          scheme + path,
 		Service:      serviceName,
 		MaxOpenConns: maxOpenConns,
 		MaxIdleConns: maxOpenConns,

@@ -214,9 +214,9 @@ test.describe('前端首屏与导航', () => {
     await expect(page.getByPlaceholder('搜索应用')).toBeVisible()
     await expect(page.getByText('演示应用')).toBeVisible()
     await expect(page.locator('.fg-cap-grid')).toBeVisible()
-    // 来源标签：self → 「自建」、market → 「市场」（mock 各一条）。
-    await expect(page.getByText('自建', { exact: true })).toBeVisible()
-    await expect(page.getByText('市场', { exact: true })).toBeVisible()
+    // 卡片状态徽标：mock 的两条应用都是 enabled + state=active → 「运行中」（来源标签已随
+    // 2026-11-11 卡片改版去掉，来源信息迁到「查看用法」弹层，不再在卡片上渲染）。
+    await expect(page.getByText('运行中', { exact: true }).first()).toBeVisible()
   })
 
   // 旧路径 redirect：/extensions/market|my-apps → /apps/market|my-apps。
