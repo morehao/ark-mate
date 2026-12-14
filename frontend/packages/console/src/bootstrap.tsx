@@ -6,7 +6,6 @@
  */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
 import { AppShell } from '@ark-mate/ui'
 import { getMeta, listApps } from '@ark-mate/api'
 import { loadCapabilityFacts } from './capabilityFacts'
@@ -88,11 +87,12 @@ export async function bootstrap(opts: { webBuildId: string }): Promise<void> {
 
   createRoot(root).render(
     <StrictMode>
+      {/* 路由（BrowserRouter）由 AuthGate 唯一提供：enabled=false 时它直接包一层；enabled=true 时
+          由 SDK 的 AuthProvider 自带（createAuthProvider 内嵌 BrowserRouter）。此处**不得**再包
+          Router，否则已认证时会「Router inside another Router」白屏。 */}
       <AuthGate auth={authFact}>
         <AppShell>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
+          <App />
         </AppShell>
       </AuthGate>
     </StrictMode>,

@@ -16,6 +16,7 @@
  * 未装包 → 该 specifier 无法解析（这是集成本身的前置，不是 bug）。
  */
 import { createContext, useContext, useEffect, type ReactNode } from 'react'
+import { BrowserRouter } from 'react-router-dom'
 import { createAuthProvider, useAuthGuard, FullPageSpinner } from '@morehao/ark-iam-react/auth'
 import { setAccessTokenProvider } from '@ark-mate/api'
 import type { AuthInfo } from '@ark-mate/types'
@@ -59,16 +60,26 @@ export function useAuthEnabled(): boolean {
 }
 
 /**
- * AuthGate：按 `meta.auth` 决定是否包登录门禁。
+ * AuthGate：按 `meta.auth` 决定是否包登录门禁，并**唯一地**提供应用路由（BrowserRouter）。
  *
- * `auth.enabled=false` → 直透 children（桌面本地态，不门禁、不引 OP）。
- * `auth.enabled=true` → 构造 AuthProvider + RequireAuth。
+ * 为什么路由在这里而不是在 bootstrap：`@morehao/ark-iam-react` 的 `createAuthProvider` 返回的
+ * AuthProvider **自带一层 `<BrowserRouter>`**（其源码如此，见 console.d.ts「自带的历史
+ * BrowserRouter 是既有形态」）。若 bootstrap 再包一层 BrowserRouter，`enabled=true` 且已认证时
+ * 会形成「Router inside another Router」→ 整屏白屏。故把路由收口到本组件，两种形态下**各只有
+ * 一层**：
+ *  - `enabled=false`：本组件直接提供 `<BrowserRouter>`（桌面本地态，不门禁、不引 OP）。
+ *  - `enabled=true`：AuthProvider 自己提供 BrowserRouter，本组件**不再叠加**。
+ *
+ * `children`（AppShell + App）在两种形态下都落在唯一那层 Router 之内，行为对 App 透明。
  *
  * `useRuntimeConfig:false`：配置已由后端 `/meta.auth` 显式给出，不再拉 `/config.json`（避免与
  * 核心同源部署时多一次无谓请求、也避免 config.json 缺失导致的抖动）。
  */
 export function AuthGate({ auth, children }: { auth: AuthInfo; children: ReactNode }) {
-  if (!auth.enabled) return <>{children}</>
+  if (!auth.enabled) {
+    // 本地降级态：门禁直透，但路由仍需提供（bootstrap 不再自包 BrowserRouter）。
+    return <BrowserRouter>{children}</BrowserRouter>
+  }
   const AuthProvider = createAuthProvider({
     clientID: auth.clientId,
     issuer: auth.issuer,
@@ -78,6 +89,7 @@ export function AuthGate({ auth, children }: { auth: AuthInfo; children: ReactNo
   })
   return (
     <AuthEnabledContext.Provider value={true}>
+      {/* AuthProvider 内嵌唯一一层 BrowserRouter，children 不得再包 Router。 */}
       <AuthProvider>
         <RequireAuth>{children}</RequireAuth>
       </AuthProvider>
