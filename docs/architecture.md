@@ -586,14 +586,14 @@ ark-mate 跑的是 ACP 传输，底座自身需要一个「profile + 资源」�
 
 **7.7.1 启动时初始化什么（`mate-acp` 这套）**
 
-dsh 官方把能力切在 **profile 模板 × bundle 的 patch** 上：`acp` 模板只挂 `dsh-base + dsh-acp-app`（**只有 ACP 传输**，没有 office、没有文件交付插件）。ark-mate 自建持久 profile **`mate-acp`**（基座 = acp 模板），再用 `cordis.patch.yml` 覆写层把 office 三件套 + `present` + `deliverable-file-references` + `time-context` + `tool-ask-user` 声明式补回来。启动前由 `prepare_runtime.go` 幂等准备：
+dsh 官方把能力切在 **profile 模板 × bundle 的 patch** 上：`acp` 模板只挂 `dsh-base + dsh-acp-app`（**只有 ACP 传输**，没有 office、没有文件交付插件）。ark-mate 自建持久 profile **`mate-acp`**（基座 = acp 模板），再用 `cordis.patch.yml` 覆写层把 office block（`office-kit` / `tool-document` / `workspace-dependencies` / `skill-office`）+ `present` + `deliverable-file-references` + `time-context` + `tool-ask-user` 声明式补回来。启动前由 `prepare_runtime.go` 幂等准备：
 
 | 初始化物 | 落点 / 内容 | 谁做 |
 | --- | --- | --- |
 | **profile 四文件** | `<DSH_HOME>/profiles/mate-acp/`：`package.json`（bundles=[dsh-base, dsh-acp-app]）· `cordis.yml`（空树）· `cordis.patch.yml`（覆写层）· `pnpm-workspace.yaml` | `ProvisionProfile`（`infra/dsh/profile.go`，幂等 writeIfChanged） |
-| **dsh 载荷** | `resources/payloads/dsh/<ver>/`（`@deepseek-ai/*` 插件集 + 随包 npm + libreoffice-kit + office 七件套资产，**不含 Python**） | 随包，`release.json` pin 版本；入口 `bin.js` |
-| **primary-runtime 载荷** | Python 3.12.14 + 独立 Node + pnpm + 13 个 Python 库（numpy/pandas/python-docx/…）+ `office-skills/` | 随包**逐字节同官方**；`make desktop/payloads` 装配 |
-| **4 个 office env** | `DSH_PRIMARY_RUNTIME` / `DSH_BUNDLED_OFFICE_SKILLS` / `DSH_BUNDLED_OFFICE_CLI`（须指到 cli.js 文件）/ `DSH_BUNDLED_OFFICE_NODE` | `BundledEnv` 派生 → `PrepareRuntimeEnv` 在**每处真拉底座前**经 `SetLaunchEnv` 注入 |
+| **dsh 载荷** | `resources/payloads/dsh/<ver>/`（`@deepseek-ai/*` 插件集 + 随包 npm + libreoffice-kit + 单 `office` skill 资产，**不含 Python**） | 随包，`release.json` pin 版本；入口 `bin.js` |
+| **primary-runtime 载荷** | Python 3.12.14 + 独立 Node + pnpm + 14 个 Python 库（numpy/pandas/python-docx/… 含 pypdf） | 随包**逐字节同官方**；`make desktop/payloads` 装配 |
+| **1 个 office env** | `DSH_PRIMARY_RUNTIME`（0.3.0 的 office block 只读它；0.2.x 的 `DSH_BUNDLED_OFFICE_*` 三个键已无读者） | `BundledEnv` 派生 → `PrepareRuntimeEnv` 在**每处真拉底座前**经 `SetLaunchEnv` 注入 |
 | **skill 投影** | `${HOME}/.agents/skills/<id>/SKILL.md`（最低优先 rank 500） | `adapter.go`；物化在 `core/capability` |
 | **原生凭据 / 模型 overlay / 身份 overlay** | `<$DSH_HOME>/.credentials.yaml`(0600) · `mate-models.patch.yml` · `mate-identity.patch.yml`（后两者经 `--patch` 递入） | `adapter.go` / `identity.go` |
 
@@ -609,11 +609,11 @@ Python 是 **office 生成能力**的依赖，不是 dsh 底座的依赖。DSH �
 
 1. **加一个「能力域」到内置 MCP**（最常见，零 adapter 改动）。若新能力是「模型在会话里用结构化工具调用平台已有的数据/操作」（如新建类专家、新建定时任务），做法是往 `mate mcp platform` 聚合器的 `domains` map 加一项（一个**不含下划线**的域前缀 + 该域 `mcp.Handler`），装配在 `bootstrap/assembly/platform_mcp.go`。**不需要改任何 adapter**，所有说 ACP + 支持 stdio MCP 注入的 runtime 自动获得。契约见 [`platform-capability-protocol.md`](platform-capability-protocol.md)。
 2. **加一个 Skill / MCP 定义**（用户数据面，不碰代码）。把 skill 包或 MCP server 定义登记进库、物化投放即可（§7.1/§7.2），执行仍归底座。
-3. **改 `mate-acp` 覆写层，补一个 dsh 插件**（当新能力必须是底座侧的插件/工具，比如某个 dsh 原生插件）。做法是在 `infra/dsh/profile.go` 的 `profilePatchYML` 里按上游 bundle 的 patch 逐字 `insert` 该插件的 `id`/`name`/`disabled: !!js` 门控/config getter，再按需派生 env。**代价**：这条从此绑到 dsh 上游的具体 bundle（如 `office-to-pdf` 是从 `web-app` 借来的传递依赖），升 dsh 版本要同步锚点（见 §7.7.4）。接**新底座**（非扩展 dsh）不属于此路——那是新建 `internal/infra/<id>/` 实现 `runtime.Adapter` + 装配根加一行（见 §1「接边有界」）。
+3. **改 `mate-acp` 覆写层，补一个 dsh 插件**（当新能力必须是底座侧的插件/工具，比如某个 dsh 原生插件）。做法是在 `infra/dsh/profile.go` 的 `profilePatchYML` 里按上游 bundle 的 patch 逐字 `insert` 该插件的 `id`/`name`/`disabled: !!js` 门控/config getter，再按需派生 env。**代价**：这条从此绑到 dsh 上游的具体 bundle（如 office block 逐字照抄 `sdk-app` 的 4 条），升 dsh 版本要同步锚点（见 §7.7.4）。接**新底座**（非扩展 dsh）不属于此路——那是新建 `internal/infra/<id>/` 实现 `runtime.Adapter` + 装配根加一行（见 §1「接边有界」）。
 
 **7.7.4 升 dsh 版本时要同步的锚点**
 
-升级随包 dsh 载荷时逐一核对：A1 `profile.go` 的 `profilePatchYML` ↔ 上游 `sdk-app`/`web-app` 的 office block 是否逐字一致（`office-to-pdf` 单独确认为何仍借自 `web-app`）；A2 `BundledEnv` 的 4 个 env key 是否仍是上游读的那几个；A3 `primary-runtime/lock.json` 与上游同 tag 逐项（最好 md5）；A4 `prepare.ts` 本地 2 处改动是否仍成立；A5 装配入口 `skillSource` 指向；A6 `adapter.go` 的隔离/投影/凭据/overlay 契约；A7 `prepare_runtime.go` 的初始化时机是否覆盖所有本机 spawn 路径。验证口径：`go test ./internal/archtest/` + 真机 `dsh --profile mate-acp --dump-config` 确认 office 三件套 / present / deliverable-file-references / ACP 全在（`x-cordis.complete=true`、诊断为空）。
+升级随包 dsh 载荷时逐一核对：A1 `profile.go` 的 `profilePatchYML` ↔ 上游 `sdk-app` 的 office block 是否逐字一致（0.3.0 起 4 条：office-kit / tool-document / workspace-dependencies / skill-office；无 `office-to-pdf`）；A2 `BundledEnv` 的 1 个 env key（`DSH_PRIMARY_RUNTIME`）是否仍是上游读的那一个；A3 `primary-runtime/lock.json` 与上游同 tag 逐项（最好 md5）；A4 `prepare.ts` 本地 2 处改动是否仍成立；A5 装配入口（0.3.0 起无 `skillSource`）；A6 `adapter.go` 的隔离/投影/凭据/overlay 契约；A7 `prepare_runtime.go` 的初始化时机是否覆盖所有本机 spawn 路径；A8 Electron 版本锚 = dsh `pnpm-workspace.yaml` 的 `electron@<ver>` + `node-addon-require-builtin@<ver>` 指纹白名单。验证口径：`go test ./internal/archtest/` + 真机 `dsh --profile mate-acp --dump-config` 确认 office block 4 条 / present / deliverable-file-references / ACP 全在（无 `office-to-pdf`）；`--dump-config-schema` 门自 0.3.0 起是**基线相对**（0.3.0-rc.3 上游 intrinsic complete=false），判据见 `config.go` 与 `docs/agents/dsh-resources.md` §4。
 
 ### 7.8 模型配置 overlay 与产品身份（两个 `--patch` 交付面）
 

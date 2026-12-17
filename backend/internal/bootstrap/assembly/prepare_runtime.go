@@ -13,8 +13,8 @@ import (
 // PrepareRuntimeEnv 是"拉底座前"的统一准备动作：给 dsh 底座
 //
 //  1. 落盘平台自建的 mate-acp profile（office 能力覆写层，见 dsh.ProvisionProfile）；
-//  2. 用 ark-mate **自有**的随包资产（primary-runtime + office skill assets）派生并注入
-//     DSH_PRIMARY_RUNTIME / DSH_BUNDLED_OFFICE_* 到其 Launch.Env。
+//  2. 用 ark-mate **自有**的随包资产（primary-runtime）派生并注入
+//     DSH_PRIMARY_RUNTIME 到其 Launch.Env（0.3.0 起 office block 只认这一个 env）。
 //
 // 为什么单独抽出来、且要在**每一处真正拉起底座之前**调用（serve 的 Build、mate demo、以及任何
 // 会 spawn 底座的控制面命令）：provision 若只写在 serve 装配里，`mate demo` 这类路径就拉不到
@@ -66,7 +66,7 @@ func PrepareRuntimeEnv(ctx context.Context, reg *runtime.Registry, homeDir, self
 	env := dsh.BundledEnv(primaryRuntime, officeSkills)
 	if len(env) == 0 {
 		glog.Warnw(ctx, "serve: 未解析到 ark-mate 自带的 office 随包资产（office 能力将不可用）",
-			"hint", "需随包 primary-runtime 载荷与 dsh-skill-office/assets；或用 MATE_DSH_BUNDLED_RUNTIME / MATE_DSH_BUNDLED_OFFICE_SKILLS 指定")
+			"hint", "需随包 primary-runtime 载荷；或用 MATE_DSH_BUNDLED_RUNTIME 指定")
 		return answererToken
 	}
 	for _, kv := range env {

@@ -19,7 +19,7 @@
 | --- | --- |
 | 命令 | `dsh`（统一启动器，npm 分发；ACP server 是它的一个 **profile**，不是独立 bin） |
 | 参数 | `--profile acp`（平台按需追加 `--patch <绝对路径>`，见 §5） |
-| 分发 | 随包载荷 pin **`0.2.2-rc.1`**（`frontend/apps/desktop/release.json` 的 `payloads[]`）；未安装时可 `npx` |
+| 分发 | 随包载荷 pin **`0.3.0-rc.3`**（`frontend/apps/desktop/release.json` 的 `payloads[]`）；未安装时可 `npx` |
 | 版本要求 | 必须是**含 `acp` profile 模板**的版本——模板首用会从内置模板初始化到 `$DSH_HOME/profiles/` |
 | 鉴权 | `authMethods` 为空 ⇒ authenticate 立即成功，平台不触发 agent 鉴权分支 |
 | stdio 纪律 | stdout **只**承载 NDJSON ACP 帧，诊断走 stderr；stdin EOF / 连接关闭 / SIGINT / SIGTERM 都触发有界关闭 |
@@ -68,7 +68,7 @@
 
 **Skill 投影**：`~/.agents/skills/<id>/SKILL.md`（带 frontmatter），已端到端实测（`Tested: true`）。
 
-> **资源初始化单独成册**：底座随包载荷（dsh 载荷 + `primary-runtime`）、`mate-acp` profile 覆写层（office 三件套 / present / deliverable-file-references）、4 个 office env 注入，以及「升 dsh 版本时要同步的锚点清单」见 [`agents/dsh-resources.md`](agents/dsh-resources.md)。本文件不重复这套资源口径。
+> **资源初始化单独成册**：底座随包载荷（dsh 载荷 + `primary-runtime`）、`mate-acp` profile 覆写层（office block：office-kit / tool-document / workspace-dependencies / skill-office、present / deliverable-file-references）、1 个 office env 注入（`DSH_PRIMARY_RUNTIME`），以及「升 dsh 版本时要同步的锚点清单」见 [`agents/dsh-resources.md`](agents/dsh-resources.md)。本文件不重复这套资源口径。
 
 ## 4. 原生凭据
 
@@ -78,7 +78,7 @@
 | --- | --- |
 | 引用名模板 | `MATE_%s_API_KEY`（`MATE_` 前缀是平台命名空间，读写都按它识别） |
 | 环境回落 | **关闭**（`FallbackEnv: false`）——见下「env 赢」 |
-| 实测版本 | `0.2.2-rc.1`（H6 探针 7/7 PASS，2026-10-18） |
+| 实测版本 | `0.3.0-rc.3`（H6 探针核心项 2026-12-17 复测 PASS；0.2.2-rc.1 上 H6 7/7 PASS，2026-10-18） |
 
 官方文档写明的文档形态（平台只依赖它，不猜）：`version: 1` + `refs:`（按**环境变量名**存密钥值）
 + `records:`（各插件自己的凭据）。
@@ -108,6 +108,15 @@
 **两级校验门**吃的是 `dsh --dump-config-schema`（默认超时 20s）：只有它输出 JSON 并带
 `x-cordis.{complete,diagnostics}`；`--dump-config` 输出 YAML、诊断只写 stderr，判据不好机器化。
 代价是 schema dump 会 import 各插件模块（可能初始化 profile），所以 staging home 是必需的。
+
+**0.3.0 起判据是基线相对（baseline-relative）**：0.3.0-rc.3 上游 intrinsic 地让 `x-cordis.complete`
+恒 false、exitCode 恒 1（`upstream-skills` 的 transform 回调与 `tool-document.activationSkills` 的
+regex 让 schema 投影 entry 只能是 partial；自带 `acp`/`sdk` 模板同样如此），旧的三条绝对判据
+（exit 0 + complete=true + 诊断空）不再成立。现在的判法是：同 staging、同 profile 跑一次**无
+`--patch` 的基线 dump**，候选通过 iff 候选相对基线**无新增诊断**、`complete` 一致、`ExitCode` 一致；
+基线不可用时退回旧三条（fail-closed）。门原来挡的「patch 没打到任何一行 / 未知 config key / 拼错
+configs」= 候选**新增**的诊断，基线相对方法不丢这些能力。详见 `config.go` 的 `validate` /
+`baselineRelativePassed` 与 exec-plan §3.1 的改判。
 
 **模型取值**走 ACP 会话配置项（`session/set_config_option`，会话级、可共享连接）：目录与取值全部由
 dsh 自报（option id `model`，值是 `JSON.stringify([provider, model])`），平台只按 `category` 消费、
