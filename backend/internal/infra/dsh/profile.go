@@ -12,11 +12,11 @@ import (
 
 // ——— 自建 ACP profile：mate-acp ———
 //
-// 背景（源码依据，见 packages/bundle/{acp-app,sdk-app}/cordis.patch.yml @ 0.2.2-rc.1）：
+// 背景（源码依据，见 packages/bundle/{acp-app,sdk-app}/cordis.patch.yml @ 0.3.0-rc.3）：
 //   - dsh 的 `acp` 模板 = `dsh-base + dsh-acp-app`，**只含 ACP 传输，不含 office/依赖能力**；
-//   - 但 `sdk` 模板的 `dsh-sdk-app` 里**本来就有一段 office 三件套的 insert block**
-//     （workspace-dependencies / skill-office / office-to-pdf），并带官方 `disabled: !!js` 门控；
-//     那段只依赖 `DSH_PRIMARY_RUNTIME`/`DSH_BUNDLED_OFFICE_*`，与 sdk 传输无耦合。
+//   - 但 `sdk` 模板的 `dsh-sdk-app` 里**本来就有一段 office insert block**
+//     （office-kit / tool-document / workspace-dependencies / skill-office），并带官方 `disabled: !!js` 门控；
+//     那段只依赖 `DSH_PRIMARY_RUNTIME`，与 sdk 传输无耦合。
 //   - `skill-office` 插件只 `inject: ['skills']`，而 dsh-base（acp 已含）已提供 skill 注册表 →
 //     在 acp 组合上零耦合可挂。
 //
@@ -66,9 +66,10 @@ autoInstallPeers: false
 // profilePatchYML mate-acp 的覆写层：把 sdk-app 里那段 office insert block 原样搬来，
 // 并补上 sdk-app 里同样挂着的 present / deliverable-file-references（acp 基座缺、ark-mate 也要）。
 //
-// 三条 `disabled: !!js ...` 门控**逐字照抄官方**（不改成 disabled:false）：平台在 build.go 里
-// 保证 `DSH_PRIMARY_RUNTIME`/`DSH_BUNDLED_OFFICE_*` env 就位，门控自然为 enabled；保留官方语义可
-// 在 env 缺失时如实降级（skill-office 检查 cli、workspace-dependencies 检查 runtime）而非硬开。
+// `disabled: !!js "!process.env.DSH_PRIMARY_RUNTIME"` 门控**逐字照抄官方**（不改成 disabled:false）：
+// 平台在 build.go 里保证 `DSH_PRIMARY_RUNTIME` env 就位，门控自然为 enabled；保留官方语义可在 env
+// 缺失时如实降级（workspace-dependencies 关闭）而非硬开。skill-office 的 `pythonEnvironment` 也
+// 逐字照抄（有 primary runtime 走 workspace-dependencies 的 Python，无则指用户自己的 Python）。
 //
 // present / deliverable-file-references 在 sdk-app 里**都没有 inject / config**（全用插件自身默认），
 // 也**没有 env 门控**（一直启用）：ark-mate 逐字照抄这两个 name，不额外加 disabled。
@@ -94,26 +95,28 @@ const profilePatchYML = `# ark-mate 生成并维护的 dsh profile 覆写层（�
 # 作用：在 acp 组合（dsh-base + dsh-acp-app）上补 office / workspace-dependencies 内置能力，
 #       并补 present / deliverable-file-references（sdk-app 有、acp 基座无），
 #       以及 time-context / tool-ask-user（standard preset 独有、acp 基座无）。
-# 来源：office block + present/deliverable 逐字搬自 dsh 0.2.2-rc.1 的 packages/bundle/sdk-app/cordis.patch.yml；
+# 来源：office block + present/deliverable 逐字搬自 dsh 0.3.0-rc.3 的 packages/bundle/sdk-app/cordis.patch.yml；
 #       time-context / tool-ask-user 取自 packages/bundle/web-app/presets/standard.patch.yml。
 # 归属标记：本文件只有平台会写。升级 dsh 时与上述 bundle/preset 对齐。
 - insert:
+    - id: office-kit
+      name: '@deepseek-ai/dsh-office-kit'
+      config:
+        outputDirectory: !!js dshHomePath('office-kit', 'outputs')
+
+    - id: tool-document
+      name: '@deepseek-ai/dsh-tool-document'
+
     - id: workspace-dependencies
       name: '@deepseek-ai/dsh-tool-workspace-dependencies'
-      disabled: !!js "!(process.env.DSH_PRIMARY_RUNTIME ?? process.env.DSH_BUNDLED_PRIMARY_RUNTIME)"
+      disabled: !!js "!process.env.DSH_PRIMARY_RUNTIME"
       config:
-        source: !!js "process.getBuiltinModule('node:path').resolve(process.env.DSH_PRIMARY_RUNTIME ?? process.env.DSH_BUNDLED_PRIMARY_RUNTIME ?? '')"
+        source: !!js "process.getBuiltinModule('node:path').resolve(process.env.DSH_PRIMARY_RUNTIME ?? '')"
 
     - id: skill-office
       name: '@deepseek-ai/dsh-skill-office'
-      disabled: !!js "!(process.env.DSH_PRIMARY_RUNTIME ?? process.env.DSH_BUNDLED_PRIMARY_RUNTIME) && !process.env.DSH_BUNDLED_OFFICE_CLI"
       config:
-        assetRoot: !!js "process.env.DSH_BUNDLED_OFFICE_SKILLS ?? process.getBuiltinModule('node:path').resolve(process.env.DSH_PRIMARY_RUNTIME ?? process.env.DSH_BUNDLED_PRIMARY_RUNTIME ?? '', '..', 'office-skills')"
-        cli: !!js "process.env.DSH_BUNDLED_OFFICE_CLI === '' ? false : process.env.DSH_BUNDLED_OFFICE_CLI"
-        node: !!js "process.env.DSH_BUNDLED_OFFICE_NODE ?? process.getBuiltinModule('node:path').resolve(process.env.DSH_PRIMARY_RUNTIME ?? process.env.DSH_BUNDLED_PRIMARY_RUNTIME ?? '', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')"
-
-    - id: office-to-pdf
-      name: '@deepseek-ai/dsh-office-to-pdf'
+        pythonEnvironment: !!js "process.env.DSH_PRIMARY_RUNTIME ? 'workspace-dependencies' : 'user'"
 
     # present / deliverable-file-references：照 sdk-app 原样（无 inject / config / env 门控，一直启用）。
     - id: present
@@ -301,12 +304,9 @@ func provisionProfileAtDshHome(dshHome string) (int, error) {
 	return written, nil
 }
 
-// BundledRuntimeEnvKeys mate-acp 覆写层里 office 三件套依赖的 4 个随包 runtime env。
+// BundledRuntimeEnvKeys mate-acp 覆写层里 office block 依赖的 1 个随包 runtime env。
 var BundledRuntimeEnvKeys = []string{
 	"DSH_PRIMARY_RUNTIME",
-	"DSH_BUNDLED_OFFICE_SKILLS",
-	"DSH_BUNDLED_OFFICE_CLI",
-	"DSH_BUNDLED_OFFICE_NODE",
 }
 
 // resolveOfficeCLI 由 office skills assets 目录推导随包 libreoffice-kit 的 cli.js 绝对路径。
@@ -319,10 +319,10 @@ var BundledRuntimeEnvKeys = []string{
 //	filepath.Dir ×3                     = .../node_modules
 //	=> <载荷>/node_modules/@deepseek-ai/libreoffice-kit/lib/cli.js
 //
-// dsh 的 skill-office 插件用 statSync(cli).isFile() 校验该值，**必须是文件**（目录会让 isFile() 为
-// false 而抛错，导致 office-render/office-recalculate/office-export-pdf 三个 skill 加载失败）。
-// 解析不到（文件不在场）时返回空串：由 BundledEnv 显式置空 = 显式关闭 office CLI（语义正确，不误抛错），
-// office skills 本身仍可加载（assetRoot 照旧指向 skills 目录）。
+// dsh 的 skill-office 插件在 0.2.x 用 statSync(cli).isFile() 校验该值，**必须是文件**（目录会让
+// isFile() 为 false 而抛错）。0.3.0 起 skill-office 不再有 `cli`/`node` 配置键，本函数只服务
+// 本仓「预览时把 office 转 PDF」的 officeconv 转换（libreoffice-kit 0.2.5 仍导出 `./cli`）。
+// 解析不到（文件不在场）时返回空串（调用方据此如实关闭预览）。
 func resolveOfficeCLI(officeSkills string) string {
 	nmDir := filepath.Dir(filepath.Dir(filepath.Dir(officeSkills))) // .../node_modules
 	cli := filepath.Join(nmDir, "@deepseek-ai", "libreoffice-kit", "lib", "cli.js")
@@ -344,8 +344,7 @@ func ResolveOfficeCLI(officeSkills string) string {
 }
 
 // ResolveOfficeNode 由 primary-runtime 载荷目录推导随包 node 可执行文件绝对路径，供服务端调用
-// libreoffice-kit CLI 用（与 mate-acp 覆写层里 `DSH_BUNDLED_OFFICE_NODE` 的推导口径一致：
-// `<primaryRuntime>/dependencies/node/bin/node`）。文件不在场时返回空串。
+// libreoffice-kit CLI 用（`<primaryRuntime>/dependencies/node/bin/node`）。文件不在场时返回空串。
 func ResolveOfficeNode(primaryRuntime string) string {
 	pr := strings.TrimSpace(primaryRuntime)
 	if pr == "" {
@@ -358,31 +357,25 @@ func ResolveOfficeNode(primaryRuntime string) string {
 	return node
 }
 
-// BundledEnv 由 ark-mate **自有**的两处随包资产目录派生 4 个 KEY=VALUE，供注入 dsh 启动环境——
-// mate-acp 覆写层的 `!!js` 门控与 config 的 getter 读它们。
+// BundledEnv 由 ark-mate **自有**的随包资产目录派生 1 个 KEY=VALUE，供注入 dsh 启动环境——
+// mate-acp 覆写层的 `!!js` 门控与 config 的 getter 读它。
 //
 //   - primaryRuntime：ark-mate 自带的 primary-runtime 载荷目录（含 `runtime.json` 与 `dependencies/`，
-//     内 bundled Python/Node），对应 `DSH_PRIMARY_RUNTIME`；
-//   - officeSkills：ark-mate 自带 payload 里的 `@deepseek-ai/dsh-skill-office/assets` 目录（含 office
-//     七个 skill 的 SKILL.md），对应 `DSH_BUNDLED_OFFICE_SKILLS`；
-//   - `DSH_BUNDLED_OFFICE_CLI` 由 officeSkills 同级 @deepseek-ai 下的 libreoffice-kit cli.js 推导
-//     （必须是**文件**，见 resolveOfficeCLI）；解析不到 → 显式置空串（关闭 office CLI）；
-//   - `DSH_BUNDLED_OFFICE_NODE` 从 primaryRuntime 下的 node 推导。
+//     内 bundled Python/Node），对应 `DSH_PRIMARY_RUNTIME`。0.3.0 的 office block 只认这一个 env
+//     （workspace-dependencies 的 disabled / source、skill-office 的 pythonEnvironment 都读它）。
+//   - officeSkills：0.3.0 起不再派生 env（`DSH_BUNDLED_OFFICE_*` 三个键已无读者）；参数保留只是
+//     为了签名兼容（`prepare_runtime.go` 的调用方不用改）。
 //
-// **绝不从 DSH 桌面端取**：两个目录都必须由 ark-mate 自己的 payload 提供；任一为空 → 返回 nil
+// **绝不从 DSH 桌面端取**：目录必须由 ark-mate 自己的 payload 提供；primaryRuntime 为空 → 返回 nil
 // （覆写层门控顺带把 office 关掉 = 如实降级，不借用外部桌面应用）。
 func BundledEnv(primaryRuntime, officeSkills string) []string {
+	_ = officeSkills
 	pr := strings.TrimSpace(primaryRuntime)
-	osDir := strings.TrimSpace(officeSkills)
-	if pr == "" || osDir == "" {
+	if pr == "" {
 		return nil
 	}
-	node := filepath.Join(pr, "dependencies", "node", "bin", "node")
 	return []string{
 		"DSH_PRIMARY_RUNTIME=" + pr,
-		"DSH_BUNDLED_OFFICE_SKILLS=" + osDir,
-		"DSH_BUNDLED_OFFICE_CLI=" + resolveOfficeCLI(osDir),
-		"DSH_BUNDLED_OFFICE_NODE=" + node,
 	}
 }
 
@@ -431,7 +424,8 @@ func ResolveBundledDirs() (primaryRuntime, officeSkills string) {
 		}
 	}
 	if officeSkills != "" {
-		if fi, err := os.Stat(filepath.Join(officeSkills, "office-docx", "SKILL.md")); err != nil || fi.IsDir() {
+		// 0.3.0 起 dsh-skill-office/assets 只剩一个 skill：office/SKILL.md（7 条收成 1 条）。
+		if fi, err := os.Stat(filepath.Join(officeSkills, "office", "SKILL.md")); err != nil || fi.IsDir() {
 			officeSkills = ""
 		}
 	}

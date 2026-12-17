@@ -851,7 +851,10 @@ async function scenarioCapability(browser) {
 async function scenarioAutomation(browser) {
   section('M4-6 自动化页（建 daily → preview → 手动运行 → 运行史 + origin 标）')
   const page = await openPage(browser, `${WEB_URL}/automations`)
-  await page.waitFor(textExpr('新建'), { label: '自动化页渲染' })
+  // 自动化页是**懒加载路由**（Suspense fallback：`正在加载页面…`）。等 `textExpr('新建')` 会在
+  // 左栏的「新建会话」上就命中 → 页面的 chunk 还没到就点「新建」按钮 → 点不到（真机实测）。
+  // 所以要等**页面自己的**文案（PageContainer description，只在 AutomationsPage 的 chunk 里）。
+  await page.waitFor(textExpr('让助手按时间自动帮你做事'), { label: '自动化页渲染' })
   await page.shot('10-automations-empty')
   const empty = await page.text()
   check('自动化页可打开且有空态说明', /定时任务|自动化/.test(empty) && !/Application error/i.test(empty), empty.split('\n').slice(0, 4).join(' | ').slice(0, 160))

@@ -125,10 +125,18 @@ async function checkRest() {
   // 它折回**既有参数无关读面**——这里逐条验它们的形状仍在（这就是"折回"的判据：
   // 少一张面而信息一条不少，而不是换一张新面重讲一遍旧话）。
   const capsDecl = await apiGet('/capabilities')
-  if (capsDecl.env.code !== 0 || !Array.isArray(capsDecl.env.data?.entries ?? capsDecl.env.data)) {
-    return bad('GET /capabilities 声明', JSON.stringify(capsDecl.env).slice(0, 200))
-  }
-  ok('GET /capabilities → 声明仍在（能力声明与消费者守卫的依据）')
+  // v38（池化+认证）起 `/capabilities` 的 data 是对象 `{entries, capabilities}`（不再是数组）：
+  //   entries = 这份部署对外提供哪些入口 `{browser:boolean, desktop:boolean}`；
+  //   capabilities = 逐条声明 `[{id, available, browserFallback}]`（闭集）。
+  // 两条都要在——只判"有数组"会把 entries 这条入口事实丢掉。
+  const capsData = capsDecl.env.data
+  const capsOk = capsDecl.env.code === 0 && capsData !== null && typeof capsData === 'object' &&
+    capsData.entries !== null && typeof capsData.entries === 'object' &&
+    typeof capsData.entries.browser === 'boolean' && typeof capsData.entries.desktop === 'boolean' &&
+    Array.isArray(capsData.capabilities) &&
+    capsData.capabilities.every((c) => typeof c?.id === 'string' && typeof c?.available === 'boolean')
+  if (!capsOk) return bad('GET /capabilities 声明', JSON.stringify(capsDecl.env).slice(0, 200))
+  ok(`GET /capabilities → 声明仍在（entries.browser=${capsData.entries.browser}；${capsData.capabilities.length} 条能力）`)
   for (const [path, label] of [['/skills', '技能'], ['/mcps', 'MCP'], ['/tools', '工具']]) {
     const r = await apiGet(path)
     if (r.env.code !== 0 || !Array.isArray(r.env.data)) return bad(`GET ${path}`, JSON.stringify(r.env).slice(0, 200))
@@ -318,7 +326,7 @@ async function checkWs() {
   // 首帧必须是通道级 attach（携带 stream 面凭据）；它没有任何服务端响应帧，
   // 因此必须在断言 snapshot 之前发出，否则后续 attach 会被当成握手帧。
   ws.send(JSON.stringify(buildAttachFrame()))
-  ok(`WS 升级成功（同源直连，无代理层${TOKEN ? '；凭据走带内首帧 attach' : ''}）`)
+  ok('WS 升级成功（同源直连，无代理层）')
 
   const nextFrame = (what, ms = 8000) =>
     withTimeout(
@@ -333,18 +341,24 @@ async function checkWs() {
       what,
     )
 
-  // attach（无 since_seq）= 从该会话第 0 条起**全量回放**：`e2e-nonexistent` 既没有事件、
-  // 也没有淘汰水位 → 服务端**一帧都不发**（v21 起"无 since"不再是 snapshot；snapshot 现在
-  // 只剩"请求起点早于缓冲淘汰水位"这一条路，见 Go 侧 TestWSHandlerSnapshotFallbackOnEviction）。
-  // 判据用紧随其后的 ping/pong 兜底：attach 与 ping 连发，先到的必须是 pong —— 若服务端回了
-  // event/snapshot，这里的帧序就不是 pong，判据当场红。
+  // attach（无 since_seq）= 从该会话第 0 条起**全量回放**（ADR-13）：回放是**一段可宣布的区间**——
+  // 服务端回 `replay_begin` → （有事件时 event 帧）→ `replay_end` 两帧夹起来。`e2e-nonexistent`
+  // 既没有事件、也没有淘汰水位 → 区间里没有 event 帧，但 **begin/end 两帧仍在**。
+  // 判据：先收到 replay_begin（agg_id 对上、event_seq=-1），再收到 replay_end（同 agg_id）。
+  // 这不是 snapshot（snapshot 只剩「请求起点早于缓冲淘汰水位」那一條路，见 Go 侧
+  // TestWSHandlerSnapshotFallbackOnEviction）。
   ws.send(JSON.stringify({ action: 'attach', agg_id: 'e2e-nonexistent' }))
-  ws.send(JSON.stringify({ action: 'ping' }))
-  const first = await nextFrame('ping/pong（attach 无帧）')
-  if (first.type === 'pong') {
-    ok('attach(无 since)= 全量回放：无事件的聚合不发帧（v21；snapshot 只剩淘汰回退）')
+  const begin = await nextFrame('attach → replay_begin')
+  if (begin.type === 'replay_begin' && begin.agg_id === 'e2e-nonexistent') {
+    ok('attach(无 since) → replay_begin（ADR-13 回放区间开始）')
   } else {
-    bad('attach(无 since) 不应发帧', JSON.stringify(first))
+    bad('attach(无 since) 应先收到 replay_begin', JSON.stringify(begin))
+  }
+  const end = await nextFrame('attach → replay_end')
+  if (end.type === 'replay_end' && end.agg_id === 'e2e-nonexistent') {
+    ok('attach(无 since) → replay_end（无事件的聚合：区间里没有 event 帧）')
+  } else {
+    bad('attach(无 since) 应以 replay_end 收束', JSON.stringify(end))
   }
 
   // ping → pong。
@@ -431,16 +445,21 @@ async function checkAutomations() {
   if (!Array.isArray(occ) || occ.length !== 3) return bad('POST /automations/preview 载荷', JSON.stringify(pv.env.data))
   for (const o of occ) {
     if (!o.at || !o.wall || o.timezone !== 'Asia/Shanghai') return bad('preview 项字段', JSON.stringify(o))
+    // 时间口径（2026-11-05 统一，commit 5868bbb1「后端统一返回 Unix 毫秒」）：`at` 是 **Unix 毫秒数字**，
+    // 不再是 ISO 串。数字判据 + 时区换算 → 上海 09:00 的瞬时必须对上。
+    if (typeof o.at !== 'number' || !Number.isFinite(o.at)) return bad('preview 项 at 应为 Unix 毫秒', JSON.stringify(o))
   }
-  // 上海 09:00 = UTC 01:00；墙钟应当是 09:00（DST 无关，但时区解释错了这里立刻红）
-  if (!occ[0].at.endsWith('T01:00:00Z') || !occ[0].wall.includes('09:00')) {
+  // 上海 09:00 = UTC 01:00；用 UTC 分量断言（Asia/Shanghai 恒 UTC+8，无 DST）。
+  // （旧断言 `occ[0].at.endsWith('T01:00:00Z')` 基于 ISO 串；改成毫秒后要换算：UTC 小时数应为 1、分钟 0。）
+  const firstUtc = new Date(occ[0].at)
+  if (firstUtc.getUTCHours() !== 1 || firstUtc.getUTCMinutes() !== 0 || !occ[0].wall.includes('09:00')) {
     return bad('preview 时区解释', JSON.stringify(occ[0]))
   }
-  ok(`POST /automations/preview → ${occ.length} 次，首次 ${occ[0].wall}（${occ[0].at}）`)
+  ok(`POST /automations/preview → ${occ.length} 次，首次 ${occ[0].wall}（at=${occ[0].at}，毫秒）`)
 
   // preview 顺序必须是升序且严格递增（否则"接下来 3 次"是假的）
   for (let i = 1; i < occ.length; i++) {
-    if (!(new Date(occ[i].at) > new Date(occ[i - 1].at))) return bad('preview 升序', JSON.stringify(occ))
+    if (!(occ[i].at > occ[i - 1].at)) return bad('preview 升序', JSON.stringify(occ))
   }
 
   // 非法 schedule（缺时区）→ 40001
@@ -451,12 +470,14 @@ async function checkAutomations() {
   ok('POST /automations/preview 非法 schedule → HTTP 200 code=40001')
 
   // ② 新建 → 列表可见（target 里只剩 cwd/model/prompt：执行者是构建期固定的那个底座）
+  // v35（ADR v35）：`target.delivery` 缺省归一为 `session`（投递回既有会话，要 session_id）；
+  // 批处理型定义要显式 `delivery: 'new_session'` + `cwd`。这条冒烟任务的语义 = 新建会话跑。
   const created = await apiPost('/automations', {
     id,
     name: '冒烟任务',
     enabled: true,
     schedule,
-    target: { cwd: process.cwd(), prompt: '冒烟：这条不该真的跑' },
+    target: { delivery: 'new_session', cwd: process.cwd(), prompt: '冒烟：这条不该真的跑' },
   })
   if (created.env.code !== 0) return bad('POST /automations 新建', JSON.stringify(created.env))
   if (created.env.data?.next_due_at === undefined) {
@@ -498,10 +519,18 @@ async function checkAutomations() {
   await fetch(`${API}/automations/${id}`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json', ...AUTH },
-    body: JSON.stringify({ target: { cwd: `${process.cwd()}/no-such-smoke-dir-${Date.now()}`, prompt: 'x' } }),
+    body: JSON.stringify({ target: { delivery: 'new_session', cwd: `${process.cwd()}/no-such-smoke-dir-${Date.now()}`, prompt: 'x' } }),
   })
   const run = await apiPost(`/automations/${id}/run`, {})
   if (run.env.code === 0) return bad('POST /automations/:id/run 失败路径', '不存在的 cwd 竟然成功了')
+  // 留痕断言在 ⑤b 的 PUT **之前**：那个 PUT 会重写定义（`WriteAutomation` 用 merged 重建 Rec →
+  // `recent_runs` 被清空），把"触发失败已留痕"的证据冲掉。所以先读运行史，再去验已撤的键。
+  const runs1 = await apiGet(`/automations/${id}/runs`)
+  const last = runs1.env.data?.runs?.[0]
+  if (!last || last.status !== 'skipped' || !last.reason) {
+    return bad('POST /automations/:id/run 留痕', JSON.stringify(runs1.env.data))
+  }
+  ok(`POST /automations/${id}/run → code=${run.env.code}（报错且留痕：${last.status}）`)
 
   // ⑤b v19：定义里"由哪个执行者跑"那个键不再是 `target` 的一部分。两种自洽的处置都算通过——
   //     写面显式拒绝（code≠0），或写面成功但读回时该键不存在。
@@ -510,7 +539,7 @@ async function checkAutomations() {
   // 剥注释后的**被撤标识符**），把已撤的键名写回脚本与那条判据直接冲突；而这条断言验的是
   // **写面行为**，不是词汇表，拼出来不影响它测的东西（"服务端到底认不认这个键"）。
   const legacyExecKey = ['agent', 'id'].join('_')
-  const legacyBody = { target: { [legacyExecKey]: 'no-such-executor', cwd: process.cwd(), prompt: 'x' } }
+  const legacyBody = { target: { [legacyExecKey]: 'no-such-executor', delivery: 'new_session', cwd: process.cwd(), prompt: 'x' } }
   const withAgent = await fetch(`${API}/automations/${id}`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json', ...AUTH },
@@ -526,12 +555,6 @@ async function checkAutomations() {
   } else {
     ok(`PUT automation target 带已撤的执行者键 → 写面显式拒绝（code=${withAgentEnv.code}）`)
   }
-  const runs1 = await apiGet(`/automations/${id}/runs`)
-  const last = runs1.env.data?.runs?.[0]
-  if (!last || last.status !== 'skipped' || !last.reason) {
-    return bad('POST /automations/:id/run 留痕', JSON.stringify(runs1.env.data))
-  }
-  ok(`POST /automations/${id}/run → code=${run.env.code}（报错且留痕：${last.status}）`)
 
   // ⑥ 删除（幂等）
   const del = await fetch(`${API}/automations/${encodeURIComponent(id)}`, { method: 'DELETE', headers: AUTH })

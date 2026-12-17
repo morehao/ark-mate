@@ -5,6 +5,13 @@
 >
 > **技术细节的权威出处**是代码与 [dsh-acp-adaptation.md](./dsh-acp-adaptation.md)；本文是**解释性地图**，与代码冲突以代码为准。
 > 过程性排查流水账在 `.dsh/docs/notes/2026-11-08-weather-task-path-diff-notes.md`（gitignore，不进库）。
+>
+> **0.3.0-rc.3 现状（2026-12-17 升级后，读本文前先对齐这个口径）**：office 能力面由 0.3.0 的 sdk-app office block 构成
+> —— `office-kit` / `tool-document` / `workspace-dependencies` / `skill-office`（**4 条**，旧版三件套/`office-to-pdf` 已不存在）。
+> 7 条 office skill 收成 **1 条 `office`**（`dsh-skill-office/assets/office/SKILL.md`）；工具是 **`document_render` / `document_convert` /
+> `document_recalculate`**（旧 `office_*` 名已改），`load_workspace_dependencies` 工具仍在。env 从 4 个收成 **1 个 `DSH_PRIMARY_RUNTIME`**。
+> 下文的「二十个 skill / office 七个 / office 三件套 / office-docx 子 skill」等是 **0.2.x 时代**的排查叙事（历史原样，勿当现状）。
+> 现行事实表见 [dsh-resources.md](agents/dsh-resources.md)。
 
 ---
 
@@ -78,10 +85,10 @@ sdk      = [dsh-base, dsh-sdk-app]        ← 注意：sdk 里带了 office！
 关键差异在 **app bundle** 的 `cordis.patch.yml`（每个 bundle 往组合里"插"什么）：
 
 - `dsh-acp-app`：只插 ACP 传输（`acp-app-startup` + `acp`），**没有 office**。
-- `dsh-sdk-app`：除了传输，**还插了 office 三件套**（`workspace-dependencies` / `skill-office` / `office-to-pdf`）。
-- DSH 桌面端：它的 profile 在 `web-app` 之上还挂了**桌面壳插件层**，由 Electron 通过环境变量把 `Resources/runtime/{office-skills,primary-runtime}` 挂进来。
+- `dsh-sdk-app`：除了传输，**还插了 office block**（0.3.0：`office-kit` / `tool-document` / `workspace-dependencies` / `skill-office`；0.2.x 时是三件套 `workspace-dependencies` / `skill-office` / `office-to-pdf`）。
+- DSH 桌面端：它的 profile 在 `web-app` 之上还挂了**桌面壳插件层**，由 Electron 通过环境变量把 `primary-runtime` 挂进来（0.3.0 起不再有 `office-skills/`）。
 
-而 `office-to-pdf`、`skill-office` 这些插件本身**早就装在 ark-mate 的 dsh 载荷里了**（`payloads/dsh/<ver>/node_modules/@deepseek-ai/`），只是**没有被组合进 `acp` profile**。
+而 `office-kit`、`tool-document`、`skill-office` 这些插件本身**早就装在 ark-mate 的 dsh 载荷里了**（`payloads/dsh/<ver>/node_modules/@deepseek-ai/`），只是**没有被组合进 `acp` profile**。
 
 ```mermaid
 flowchart TB
@@ -91,14 +98,14 @@ flowchart TB
 
   subgraph acp["acp profile（ark-mate 用的）"]
     A1["dsh-acp-app<br/>只插 ACP 传输"]
-    A2["❌ 无 office 三件套"]
+    A2["❌ 无 office block"]
     A3["❌ 无 Python 运行时"]
   end
 
   subgraph desktop["DSH 桌面端 profile"]
     D1["dsh-web-app + 桌面壳插件层"]
-    D2["✅ office skill 三件套"]
-    D3["✅ Resources/runtime<br/>primary-runtime + office-skills"]
+    D2["✅ office block"]
+    D3["✅ primary-runtime 载荷<br/>（0.2.x 还有 office-skills/）"]
   end
 
   base --> acp
@@ -113,7 +120,7 @@ flowchart TB
 
 排查中对比过两套环境的 `<available_skills>`（模型能看到的技能清单）：
 
-- 修好之后，**两边完全一样**（都是 20 个，office 七个都在）。
+- 修好之后，**两边完全一样**（0.2.x 时代：都是 20 个，office 七个都在；**0.3.0 起 office skill 收成 1 条 `office`**，两边同此口径）。
 - 两边的系统提示词里**都没有**"必须用 office skill"这种特殊指令。
 
 也就是说：**能力面齐了之后，模型会不会主动用 skill，是模型自己的选择**。
@@ -130,7 +137,7 @@ flowchart TB
 
 两件事必须同时做（只做一件都不行，实测过）：
 
-1. **能力面**：让 office 三件套进入 ark-mate 用的 profile 组合；
+1. **能力面**：让 office block（office-kit / tool-document / workspace-dependencies / skill-office）进入 ark-mate 用的 profile 组合；
 2. **资产面**：ark-mate 自带 Python 运行时，并把环境变量指对。
 
 ### 4.2 做法一：自建 `mate-acp` profile
@@ -170,7 +177,7 @@ flowchart LR
   subgraph before["改前：能力缺失 / 依赖桌面端"]
     direction TB
     P1["ark-mate<br/>--profile acp"]
-    P1 --> P2["acp 组合<br/>❌ 无 office 三件套"]
+    P1 --> P2["acp 组合<br/>❌ 无 office block"]
     P1 --> P3["Python 从哪来？<br/>❌ 只能借 DSH 桌面端"]
     P3 -.-> P4["/Applications/DeepSeek Harness.app<br/>（不该有的依赖）"]
     P2 --> P5["agent 自己 venv + pip<br/>慢 / 常失败"]
@@ -179,7 +186,7 @@ flowchart LR
   subgraph after["改后：自给自足"]
     direction TB
     Q1["ark-mate<br/>--profile mate-acp"]
-    Q1 --> Q2["mate-acp 覆写层<br/>✅ office 三件套<br/>（源自 sdk-app 原文）"]
+    Q1 --> Q2["mate-acp 覆写层<br/>✅ office block（office-kit / tool-document /<br/>workspace-dependencies / skill-office）<br/>（源自 sdk-app 原文）"]
     Q1 --> Q3["自有 payload<br/>payloads/primary-runtime<br/>✅ Python/Node + 库"]
     Q3 --> Q4["DSH_PRIMARY_RUNTIME 注入"]
     Q2 --> Q5["agent 直接用自带 Python<br/>零装包"]
@@ -194,7 +201,7 @@ serve: mate-acp profile 就绪            files_written=4
 serve: 已注入 dsh office 随包 env        primary_runtime=<ark-mate 自有 payload>/primary-runtime
                                         office_skills=<ark-mate 自有 payload>/.../dsh-skill-office/assets
 …
-🛠 skill office-docx                     ← 主动加载 office 技能
+🛠 skill office                          ← 主动加载 office 技能（0.3.0；0.2.x 时为 office-docx 等子 skill）
 🛠 load_workspace_dependencies            ← 拿到自带 Python 路径
 🛠 bash  <自带 python> 生成 docx          ← 零 venv / 零 pip
 ✔ demo 完成 stop_reason="end_turn"
@@ -206,7 +213,7 @@ serve: 已注入 dsh office 随包 env        primary_runtime=<ark-mate 自有 p
 
 | 位置 | 职责 |
 |---|---|
-| `backend/internal/infra/dsh/profile.go` | **核心**：`mate-acp` 四份 profile 文件常量（含 office insert block）；`ProvisionProfile` 幂等落盘；`ResolveBundledDirs` 从自有 payload 解析资产；`BundledEnv` 派生 4 个 env |
+| `backend/internal/infra/dsh/profile.go` | **核心**：`mate-acp` 四份 profile 文件常量（含 office insert block）；`ProvisionProfile` 幂等落盘；`ResolveBundledDirs` 从自有 payload 解析资产；`BundledEnv` 派生 1 个 env（`DSH_PRIMARY_RUNTIME`；0.3.0 起） |
 | `backend/internal/infra/dsh/dsh.go` | `Args = ["--profile", ProfileName]`（`mate-acp`） |
 | `backend/internal/bootstrap/assembly/prepare_runtime.go` | `PrepareRuntimeEnv`：拉底座前统一做「落盘 profile + 注入 env」 |
 | `backend/internal/bootstrap/assembly/build.go` | serve 装配期调 `PrepareRuntimeEnv` |
@@ -226,7 +233,7 @@ sequenceDiagram
   Core->>Core: PrepareRuntimeEnv()
   Core->>Core: ProvisionProfile() → 写 mate-acp/cordis.patch.yml
   Core->>Core: ResolveBundledDirs() → 自有 primary-runtime + office assets
-  Core->>Dsh: 启动 dsh --profile mate-acp<br/>+ DSH_PRIMARY_RUNTIME / DSH_BUNDLED_OFFICE_*
+  Core->>Dsh: 启动 dsh --profile mate-acp<br/>+ DSH_PRIMARY_RUNTIME（0.3.0：1 个 env）
   Dsh-->>Core: ACP 握手，工具清单含 load_workspace_dependencies
   Core->>Dsh: 会话：agent 加载 office skill，用自带 Python 生成文档
 ```
@@ -235,7 +242,7 @@ sequenceDiagram
 
 ## §7 验证证据
 
-1. **机制层**（单测）：`TestProvisionedProfileHasOfficeInDsh` —— 把 provision 出来的 `mate-acp` 交给**真实 dsh** 跑 `--dump-config`，断言 ACP 传输仍在 + office 三件套进组合且 enabled。
+1. **机制层**（单测）：`TestProvisionedProfileHasOfficeInDsh` —— 把 provision 出来的 `mate-acp` 交给**真实 dsh** 跑 `--dump-config`，断言 ACP 传输仍在 + office block（0.3.0：office-kit / tool-document / workspace-dependencies / skill-office）进组合且 enabled。
 2. **构建层**：真实构建 mac-arm64 `primary-runtime`（335MB），`runtime.json` schema 与 DSH 一致，**冒烟通过**（python-docx/pptx round-trip + `pip check` + `pnpm --version`）。
 3. **端到端**：用**自产** payload 当 ark-mate 自有资产跑 `mate demo` → 会话加载 office skill、调 `load_workspace_dependencies`、用自带 Python 生成有效 docx（18 段 + 3 表），**零 venv/pip**，`end_turn`。
 4. **无桌面依赖**：`grep "DeepSeek Harness.app"` 在 `backend/internal` 非测试代码 → 零命中。

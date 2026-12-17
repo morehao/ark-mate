@@ -67,8 +67,9 @@ type IdentityDeclaration struct {
 var Identity = IdentityDeclaration{
 	PatchFilename:   IdentityPatchFilename,
 	Tested:          true,
-	TestedOnVersion: "0.2.2-rc.1",
+	TestedOnVersion: "0.3.0-rc.3",
 	Note: "一次性 probe（2026-10-18，dsh 0.2.1-rc.2，临时 DSH_HOME + `--patch` + `--dump-config-schema`；" +
+		"**2026-12-17 在 0.3.0-rc.3 复测 PASS**（`TestUpgradeProbeIdentityPatchDump`）：基线相对——候选相对同 profile 无 patch 基线无新增诊断、complete 一致、退出码一致（0.3.0 起上游 intrinsic 地 complete=false + 1 条 `/60` warning，绝对三条不再成立）；三键 `includeHarnessIdentity`/`personaPrefix`/`personaSuffix` 仍被 schema 接受；" +
 		"**2026-11-06 在 0.2.2-rc.1 复测 PASS**：`- id: system-prompt` + `includeHarnessIdentity:false` + `personaPrefix` " +
 		"两键仍被 schema 接受，dump 退出码 0、`x-cordis.complete=true`、诊断为空；" +
 		"**2026-11-09 再加 `personaSuffix` 三键复测 PASS**（`TestUpgradeProbeIdentityPatchDump`，exit=0 complete=true diagnostics=[]）：" +

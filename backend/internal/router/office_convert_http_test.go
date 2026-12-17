@@ -33,7 +33,7 @@ func TestConvertPDFEndpoint(t *testing.T) {
 	}
 	t.Setenv("MATE_DSH_BUNDLED_RUNTIME", filepath.Join(payloads, "primary-runtime"))
 	t.Setenv("MATE_DSH_BUNDLED_OFFICE_SKILLS",
-		filepath.Join(payloads, "dsh", "0.2.2-rc.1", "node_modules", "@deepseek-ai", "dsh-skill-office", "assets"))
+		filepath.Join(payloads, "dsh", "0.3.0-rc.3", "node_modules", "@deepseek-ai", "dsh-skill-office", "assets"))
 
 	primaryRuntime, officeSkills := dsh.ResolveBundledDirs()
 	node := os.Getenv("MATE_OFFICE_NODE")

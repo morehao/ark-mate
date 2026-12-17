@@ -14,7 +14,7 @@
     "@ark-mate/desktop-contract": "workspace:*",
     "@ark-mate/tsconfig": "workspace:*",
     "@types/node": "^24.10.1",
-    "electron": "44.0.0",
+    "electron": "44.11.5",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
     "extract-zip": "latest",

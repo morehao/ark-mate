@@ -26,17 +26,21 @@ func TestProvisionProfileWritesFiles(t *testing.T) {
 			t.Errorf("缺文件 %s: %v", f, err)
 		}
 	}
-	// 覆写层必须含 office 三件套 + 官方 disabled 门控原文。
+	// 覆写层必须含 office block（0.3.0 形态：office-kit / tool-document / workspace-dependencies / skill-office）。
 	patch, _ := os.ReadFile(filepath.Join(dir, "cordis.patch.yml"))
 	s := string(patch)
 	for _, want := range []string{
+		"id: office-kit",
+		"@deepseek-ai/dsh-office-kit",
+		"outputDirectory: !!js dshHomePath('office-kit', 'outputs')",
+		"id: tool-document",
+		"@deepseek-ai/dsh-tool-document",
 		"id: workspace-dependencies",
-		"id: skill-office",
-		"id: office-to-pdf",
 		"@deepseek-ai/dsh-tool-workspace-dependencies",
+		"id: skill-office",
 		"@deepseek-ai/dsh-skill-office",
-		"@deepseek-ai/dsh-office-to-pdf",
 		"DSH_PRIMARY_RUNTIME",
+		"pythonEnvironment:",
 		// present / deliverable-file-references：照 sdk-app 原样补进 office block（一直启用）。
 		"id: present",
 		"@deepseek-ai/dsh-tool-present",
@@ -50,6 +54,12 @@ func TestProvisionProfileWritesFiles(t *testing.T) {
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("cordis.patch.yml 缺 %q", want)
+		}
+	}
+	// 0.3.0 已无这些旧 id / env 键（旧 office block 的残留）。
+	for _, gone := range []string{"office-to-pdf", "dsh-office-to-pdf", "DSH_BUNDLED_OFFICE_CLI", "DSH_BUNDLED_OFFICE_NODE", "DSH_BUNDLED_OFFICE_SKILLS", "assetRoot:"} {
+		if strings.Contains(s, gone) {
+			t.Errorf("cordis.patch.yml 不应再含旧 office 残留 %q", gone)
 		}
 	}
 	// 幂等：再跑一次不写任何文件。
@@ -67,7 +77,7 @@ func TestProvisionProfileEmptyHome(t *testing.T) {
 }
 
 // TestProvisionedProfileHasOfficeInDsh 端到端：provision 出来的 mate-acp 交给真实 dsh --dump-config，
-// 断言 office 三件套进组合且 enabled、且 ACP 传输仍在。dsh 不在 PATH 时跳过。
+// 断言 office block 进组合且 enabled、且 ACP 传输仍在。dsh 不在 PATH 时跳过。
 func TestProvisionedProfileHasOfficeInDsh(t *testing.T) {
 	bin, err := exec.LookPath("dsh")
 	if err != nil {
@@ -90,9 +100,10 @@ func TestProvisionedProfileHasOfficeInDsh(t *testing.T) {
 	if !strings.Contains(s, "id: acp-app-startup") || !strings.Contains(s, "id: acp\n") {
 		t.Errorf("ACP 传输未进组合（被换了？）")
 	}
-	// office 三件套 + time-context/tool-ask-user 要在且 enabled（条目往下 220 字符内不应有 disabled: true）。
+	// office block（0.3.0：office-kit / tool-document / workspace-dependencies / skill-office）
+	// + time-context/tool-ask-user 要在且 enabled（条目往下 220 字符内不应有 disabled: true）。
 	for _, id := range []string{
-		"id: workspace-dependencies", "id: skill-office", "id: office-to-pdf",
+		"id: office-kit", "id: tool-document", "id: workspace-dependencies", "id: skill-office",
 		"id: time-context", "id: tool-ask-user",
 	} {
 		idx := strings.Index(s, id)
@@ -104,92 +115,41 @@ func TestProvisionedProfileHasOfficeInDsh(t *testing.T) {
 			t.Errorf("%q 被 disabled 关掉了：\n%s", id, tail)
 		}
 	}
+	// 0.3.0 已无 office-to-pdf（旧 office block 的残留）。
+	if strings.Contains(s, "office-to-pdf") {
+		t.Errorf("dump 里不应再有 office-to-pdf")
+	}
 }
 
-// TestBundledEnvFromOwnDirs 由 ark-mate 自有目录派生 4 env；任一为空返回 nil（不借用外部）。
-//
-// DSH_BUNDLED_OFFICE_CLI 不再是 skills 目录本身：它由 officeSkills 同级的 libreoffice-kit/lib/cli.js
-// 推导，且必须是**文件**（dsh 的 skill-office 用 statSync(cli).isFile() 校验）。这里造一个真实的
-// cli.js 文件来断言完整路径；文件不在场时应显式置空串（见 TestBundledEnvOfficeCLIIsFile）。
+// TestBundledEnvFromOwnDirs 0.3.0 起 BundledEnv 只派生 1 个 env：DSH_PRIMARY_RUNTIME=<primaryRuntime>；
+// primaryRuntime 为空 → nil（不借用外部）。officeSkills 参数保留但不再产出任何 env。
 func TestBundledEnvFromOwnDirs(t *testing.T) {
 	if got := BundledEnv("", "/x/office"); got != nil {
 		t.Fatalf("缺 primary-runtime 应返回 nil，得到 %v", got)
 	}
-	if got := BundledEnv("/x/pr", ""); got != nil {
-		t.Fatalf("缺 office skills 应返回 nil，得到 %v", got)
+	// 0.3.0：officeSkills 为空不再影响（只看 primaryRuntime）→ 仍返回 DSH_PRIMARY_RUNTIME 一条。
+	got := BundledEnv("/opt/pr", "")
+	if len(got) != 1 || got[0] != "DSH_PRIMARY_RUNTIME=/opt/pr" {
+		t.Fatalf("应只返回 DSH_PRIMARY_RUNTIME=/opt/pr，得到 %v", got)
 	}
-	// 造 <载荷>/node_modules/@deepseek-ai/dsh-skill-office/assets + 同级 libreoffice-kit/lib/cli.js。
-	root := t.TempDir()
-	officeSkills := filepath.Join(root, "node_modules", "@deepseek-ai", "dsh-skill-office", "assets")
-	if err := os.MkdirAll(officeSkills, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cliDir := filepath.Join(root, "node_modules", "@deepseek-ai", "libreoffice-kit", "lib")
-	if err := os.MkdirAll(cliDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cliPath := filepath.Join(cliDir, "cli.js")
-	if err := os.WriteFile(cliPath, []byte("// cli"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got := BundledEnv("/opt/pr", officeSkills)
-	want := map[string]string{
-		"DSH_PRIMARY_RUNTIME":       "/opt/pr",
-		"DSH_BUNDLED_OFFICE_SKILLS": officeSkills,
-		"DSH_BUNDLED_OFFICE_CLI":    cliPath,
-		"DSH_BUNDLED_OFFICE_NODE":   "/opt/pr/dependencies/node/bin/node",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("应 4 个 env，得到 %v", got)
+	got = BundledEnv("/opt/pr", "/x/office")
+	if len(got) != 1 {
+		t.Fatalf("应 1 个 env（DSH_PRIMARY_RUNTIME），得到 %v", got)
 	}
 	for _, kv := range got {
 		k, v, _ := strings.Cut(kv, "=")
-		if want[k] != v {
-			t.Errorf("%s=%q 期望 %q", k, v, want[k])
+		if k != "DSH_PRIMARY_RUNTIME" || v != "/opt/pr" {
+			t.Errorf("得到 %q，期望 DSH_PRIMARY_RUNTIME=/opt/pr", kv)
 		}
 	}
-}
-
-// TestBundledEnvOfficeCLIIsFile 断言 DSH_BUNDLED_OFFICE_CLI 的语义正确：
-//   - 有真实 cli.js 时，是**以 cli.js 结尾的文件路径**（非目录）——dsh 的 isFile() 校验才能过；
-//   - cli.js 不在场时，显式置空串（显式关闭），而不是退回 skills 目录（目录会误抛错）。
-func TestBundledEnvOfficeCLIIsFile(t *testing.T) {
-	root := t.TempDir()
-	officeSkills := filepath.Join(root, "node_modules", "@deepseek-ai", "dsh-skill-office", "assets")
-	if err := os.MkdirAll(officeSkills, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// 文件不在场：CLI 置空串（显式关闭），不退回目录。
-	got := BundledEnv("/opt/pr", officeSkills)
-	var cliVal string
+	// 不再产出旧 DSH_BUNDLED_OFFICE_* 三个键。
 	for _, kv := range got {
-		if k, v, _ := strings.Cut(kv, "="); k == "DSH_BUNDLED_OFFICE_CLI" {
-			cliVal = v
+		if strings.HasPrefix(kv, "DSH_BUNDLED_OFFICE_") {
+			t.Errorf("不应再有旧 env 键：%q", kv)
 		}
 	}
-	if cliVal != "" {
-		t.Fatalf("cli.js 不在场时 DSH_BUNDLED_OFFICE_CLI 应为空串（显式关闭），得到 %q", cliVal)
-	}
-	// 造真实 cli.js：应解析为以 cli.js 结尾的文件（不是目录）。
-	cliDir := filepath.Join(root, "node_modules", "@deepseek-ai", "libreoffice-kit", "lib")
-	if err := os.MkdirAll(cliDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cliPath := filepath.Join(cliDir, "cli.js")
-	if err := os.WriteFile(cliPath, []byte("// cli"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got = BundledEnv("/opt/pr", officeSkills)
-	for _, kv := range got {
-		if k, v, _ := strings.Cut(kv, "="); k == "DSH_BUNDLED_OFFICE_CLI" {
-			cliVal = v
-		}
-	}
-	if !strings.HasSuffix(cliVal, "cli.js") {
-		t.Fatalf("DSH_BUNDLED_OFFICE_CLI 应以 cli.js 结尾，得到 %q", cliVal)
-	}
-	if fi, err := os.Stat(cliVal); err != nil || fi.IsDir() {
-		t.Fatalf("DSH_BUNDLED_OFFICE_CLI 应是存在的文件（非目录），得到 %q / err=%v", cliVal, err)
+	if len(BundledRuntimeEnvKeys) != 1 || BundledRuntimeEnvKeys[0] != "DSH_PRIMARY_RUNTIME" {
+		t.Errorf("BundledRuntimeEnvKeys 应为 [DSH_PRIMARY_RUNTIME]，得到 %v", BundledRuntimeEnvKeys)
 	}
 }
 
@@ -201,8 +161,8 @@ func TestResolveBundledDirsFromEntry(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// office assets: 同级 @deepseek-ai/dsh-skill-office/assets/office-docx/SKILL.md
-	osi := filepath.Join(root, "dsh", "v1", "node_modules", "@deepseek-ai", "dsh-skill-office", "assets", "office-docx")
+	// office assets: 同级 @deepseek-ai/dsh-skill-office/assets/office/SKILL.md（0.3.0 只剩这一个 skill）
+	osi := filepath.Join(root, "dsh", "v1", "node_modules", "@deepseek-ai", "dsh-skill-office", "assets", "office")
 	if err := os.MkdirAll(osi, 0o755); err != nil {
 		t.Fatal(err)
 	}
