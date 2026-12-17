@@ -83,17 +83,13 @@ async function main() {
   mkdirSync(cache, { recursive: true })
   rmSync(join(output, 'primary-runtime'), { recursive: true, force: true })
 
-  // office skill assets：优先用 dsh 载荷里的（ark-mate 自带），避免依赖 workspace 里装没装该包。
-  const skillSource = join(DESKTOP, 'runtime', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-skill-office', 'assets')
-
   const version = process.env.MATE_VERSION ?? '0.0.0'
-  console.log(`prepare-primary-runtime: 装配 ${values.target} → ${output}（office assets: ${skillSource}）`)
+  console.log(`prepare-primary-runtime: 装配 ${values.target} → ${output}`)
   await mod.preparePrimaryRuntime({
     target: values.target,
     output,
     cache,
     version,
-    skillSource: existsSync(skillSource) ? skillSource : undefined,
   })
   const rt = join(output, 'primary-runtime', 'runtime.json')
   if (!existsSync(rt)) fail(`装配后缺少 runtime.json：${rt}`)
