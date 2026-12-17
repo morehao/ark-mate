@@ -1,12 +1,12 @@
 package acp
 
-// 一次性升级探针（0.2.1-rc.2 → 0.2.2-rc.1）· ACP 侧。
+// 一次性升级探针（0.2.2-rc.1 → 0.3.0-rc.3）· ACP 侧。
 //
 // 默认跳过；仅在 `DSH_UPGRADE_PROBE=1` + 指定 -run 时跑。它用平台**真实的** ACP 客户端拨通
-// 随包载荷（0.2.2-rc.1）的 `node bin.js --profile acp --patch <模型 patch>`，验证：
+// 随包载荷（0.3.0-rc.3）的 `node bin.js --profile acp --patch <模型 patch>`，验证：
 //   - D-3 / A4：`option[category=model]` 的 currentValue 由 `- id: acp` 那行决定；候选集含平台声明的
 //     自定义 route 模型（动态目录不破）。
-//   - D-1 / A6：`ListSessions` 在 0.2.2-rc.1 上不因 fork 子会话语义变化而失败（能被调用并返回）。
+//   - D-1 / A6：`ListSessions` 在 0.3.0-rc.3 上不因 fork 子会话语义变化而失败（能被调用并返回）。
 //
 // 环境变量：
 //   DSH_UPGRADE_PROBE=1
@@ -74,7 +74,7 @@ func upgradeProbeDial(t *testing.T) *Client {
 		ClientVersion: "0",
 	})
 	if err != nil {
-		t.Fatalf("Dial 0.2.2-rc.1 失败：%v（stderr=%v）", err, tp.StderrTail())
+		t.Fatalf("Dial 0.3.0-rc.3 失败：%v（stderr=%v）", err, tp.StderrTail())
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	return cl
@@ -93,7 +93,7 @@ func TestUpgradeProbeACPCatalog(t *testing.T) {
 	opts := sess.ConfigOptions()
 	modelOpt, ok := protocol.FindConfigOption(opts, protocol.CategoryModel)
 	if !ok {
-		t.Fatalf("会话没有 category=model 配置项（0.2.2-rc.1 ACP 目录读取可能变了）")
+		t.Fatalf("会话没有 category=model 配置项（0.3.0-rc.3 ACP 目录读取可能变了）")
 	}
 	t.Logf("model currentValue=%q，候选 %d 条", modelOpt.CurrentValue, len(modelOpt.Values))
 	for _, v := range modelOpt.Values {
@@ -131,7 +131,7 @@ func TestUpgradeProbeACPForkListSessions(t *testing.T) {
 	}
 	sessions, err := cl.ListSessions(ctx, filepath.Join(os.Getenv("DSH_PROBE_TMP"), "acp-probe-home", "cwd"))
 	if err != nil {
-		t.Fatalf("ListSessions 失败（0.2.2-rc.1 A6 fork 语义可能破）：%v（stderr=%v）", err, cl.StderrTail())
+		t.Fatalf("ListSessions 失败（0.3.0-rc.3 A6 fork 语义可能破）：%v（stderr=%v）", err, cl.StderrTail())
 	}
 	t.Logf("ListSessions 返回 %d 条", len(sessions))
 	for _, s := range sessions {

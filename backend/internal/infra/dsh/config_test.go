@@ -64,19 +64,39 @@ func testSet(docPath string) resource.Set {
 //
 // **绝不调用真实 dsh**（隔离纪律：不许碰用户自己的底座）。假命令同时把 `--patch` 收到的候选
 // 复制到 FAKE_DSH_SEEN（若设了），用来断言"校验跑的是候选、不是成品"。
+//
+// 0.3.0-rc.3 起校验门是**基线相对**的（validate 会跑两次：无 --patch 的基线 + 带候选 --patch 的候选），
+// 假 dsh 因此按「有没有 --patch」分流：带 --patch → FAKE_DSH_MODE（候选），不带 → FAKE_DSH_BASELINE
+// （基线，默认 ok）。老用例里「候选被拒」的几种 mode 都与默认基线（ok）不一致，仍然被拒。
 func fakeDsh(t *testing.T, mode string) string {
 	t.Helper()
 	t.Setenv("FAKE_DSH_MODE", mode)
+	return fakeDshWithBaseline(t, mode, "ok")
+}
+
+// fakeDshWithBaseline 构造一个「基线输出 = baselineMode、候选输出 = candMode」的假 dsh。
+func fakeDshWithBaseline(t *testing.T, candMode, baselineMode string) string {
+	t.Helper()
+	t.Setenv("FAKE_DSH_MODE", candMode)
+	t.Setenv("FAKE_DSH_BASELINE", baselineMode)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "dsh")
 	script := `#!/bin/sh
-if [ -n "$FAKE_DSH_SEEN" ]; then cp "$4" "$FAKE_DSH_SEEN"; fi
-case "$FAKE_DSH_MODE" in
+# 带 --patch 的调用是候选；不带的调用是基线。$3 只在候选调用里是 --patch 的取值。
+case " $* " in
+  *" --patch "*) iso_candidate=1 ;;
+  *) iso_candidate=0 ;;
+esac
+if [ "$iso_candidate" = 1 ] && [ -n "$FAKE_DSH_SEEN" ]; then cp "$4" "$FAKE_DSH_SEEN"; fi
+if [ "$iso_candidate" = 1 ]; then m="$FAKE_DSH_MODE"; else m="$FAKE_DSH_BASELINE"; fi
+case "$m" in
   ok) printf '%s' '{"x-cordis":{"complete":true,"diagnostics":[]}}'; exit 0 ;;
   incomplete) printf '%s' '{"x-cordis":{"complete":false,"diagnostics":[]}}'; exit 0 ;;
   warn) printf '%s' '{"x-cordis":{"complete":true,"diagnostics":[{"level":"warn","message":"patch: entry \"acpx\" not found"}]}}'; exit 0 ;;
   notjson) printf '%s' 'boom'; exit 0 ;;
   crash) exit 3 ;;
+  warn-incomplete) printf '%s' '{"x-cordis":{"complete":false,"diagnostics":[{"level":"warning","path":"/60","message":"config/skillsUrls/items: transform callback validation and normalization are not executed or projected"}]}}'; exit 1 ;;
+  warn-incomplete-plus) printf '%s' '{"x-cordis":{"complete":false,"diagnostics":[{"level":"warning","path":"/60","message":"config/skillsUrls/items: transform callback validation and normalization are not executed or projected"},{"level":"warning","path":"/107","message":"patch: unknown config key"}]}}'; exit 1 ;;
 esac
 exit 0
 `
@@ -546,4 +566,129 @@ func readFile(t *testing.T, path string) string {
 		t.Fatalf("读不到 %s：%v", path, err)
 	}
 	return string(b)
+}
+
+// ——— 基线相对校验门（exec-plan §3.1 的改判） ———
+
+// TestValidationGateBaselineRelativeAcceptsSameDiagnostics：0.3.0-rc.3 的实况——基线自带 1 条
+// upstream-skills 的 warning + complete=false + exit 1；候选**同一条** warning（没有新增）→ 通过。
+//
+// 这是 §3.1 的要害：旧的绝对三条（exit0 + complete=true + 诊断空）在 0.3.0 上把每一份候选都判失败。
+func TestValidationGateBaselineRelativeAcceptsSameDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	patch := filepath.Join(dir, "mate-models.patch.yml")
+	bin := fakeDshWithBaseline(t, "warn-incomplete", "warn-incomplete")
+	s := NewSyncer(Options{PatchPath: patch, DshBin: bin, StagingHome: t.TempDir()}, newFakeDelivery())
+
+	if _, err := s.SyncModels(context.Background(), testSet("")); err != nil {
+		t.Fatalf("候选与基线同一条 warning（无新增）应通过基线相对门：%v", err)
+	}
+	if _, err := os.Stat(patch); err != nil {
+		t.Fatalf("基线相对门通过后应落盘 overlay：%v", err)
+	}
+}
+
+// TestValidationGateBaselineRelativeRejectsNewDiagnostic：候选比基线**多一条**诊断 → 必须拒。
+//
+// 基线相对不能退化成"忽略所有诊断"：否则 patch 没打到任何一行（`patch: entry "x" not found`）的
+// 静默失败就会漏网——那正是这个门原本要挡的。
+func TestValidationGateBaselineRelativeRejectsNewDiagnostic(t *testing.T) {
+	dir := t.TempDir()
+	patch := filepath.Join(dir, "mate-models.patch.yml")
+	bin := fakeDshWithBaseline(t, "warn-incomplete-plus", "warn-incomplete")
+	s := NewSyncer(Options{PatchPath: patch, DshBin: bin, StagingHome: t.TempDir()}, newFakeDelivery())
+
+	_, err := s.SyncModels(context.Background(), testSet(""))
+	if err == nil {
+		t.Fatal("候选相对基线新增了一条诊断，基线相对门必须拒绝")
+	}
+	if !strings.Contains(err.Error(), "新增诊断") {
+		t.Fatalf("拒绝文案应指出「新增诊断」：%v", err)
+	}
+	if _, serr := os.Stat(patch); !os.IsNotExist(serr) {
+		t.Fatalf("校验失败时一个字节都不许写，实际 err=%v", serr)
+	}
+}
+
+// TestValidationGateBaselineRelativeRejectsCompleteDelta：候选的 complete 与基线不一致 → 拒。
+func TestValidationGateBaselineRelativeRejectsCompleteDelta(t *testing.T) {
+	dir := t.TempDir()
+	patch := filepath.Join(dir, "mate-models.patch.yml")
+	// 基线 complete=false / 候选 complete=true：看起来"更好"但两者不一致 → 按 §3.1 仍判不通过。
+	bin := fakeDshWithBaseline(t, "ok", "warn-incomplete")
+	s := NewSyncer(Options{PatchPath: patch, DshBin: bin, StagingHome: t.TempDir()}, newFakeDelivery())
+
+	if _, err := s.SyncModels(context.Background(), testSet("")); err == nil {
+		t.Fatal("candidate.Complete != baseline.Complete 时必须拒绝（§3.1 判据之一）")
+	}
+	if _, serr := os.Stat(patch); !os.IsNotExist(serr) {
+		t.Fatalf("校验失败时一个字节都不许写，实际 err=%v", serr)
+	}
+}
+
+// TestValidationGateFallsBackToAbsoluteWhenBaselineUnusable：基线跑不起来/解析不出 x-cordis →
+// 退回旧的绝对三条判据（fail-closed，不静默放宽）。
+//
+// 这里的基线是 `notjson`（输出不是 JSON → ParseError），候选是 `ok`（旧判据成立）→ 应通过。
+// 若候选是 `incomplete` 之类旧判据不成立 → 拒。
+func TestValidationGateFallsBackToAbsoluteWhenBaselineUnusable(t *testing.T) {
+	t.Run("fallback-allows-old-pass", func(t *testing.T) {
+		dir := t.TempDir()
+		patch := filepath.Join(dir, "mate-models.patch.yml")
+		bin := fakeDshWithBaseline(t, "ok", "notjson")
+		s := NewSyncer(Options{PatchPath: patch, DshBin: bin, StagingHome: t.TempDir()}, newFakeDelivery())
+		if _, err := s.SyncModels(context.Background(), testSet("")); err != nil {
+			t.Fatalf("基线不可用时应退回旧判据；候选满足旧判据（exit0 + complete=true + 诊断空）应通过：%v", err)
+		}
+	})
+	t.Run("fallback-rejects-old-fail", func(t *testing.T) {
+		dir := t.TempDir()
+		patch := filepath.Join(dir, "mate-models.patch.yml")
+		bin := fakeDshWithBaseline(t, "warn", "notjson")
+		s := NewSyncer(Options{PatchPath: patch, DshBin: bin, StagingHome: t.TempDir()}, newFakeDelivery())
+		if _, err := s.SyncModels(context.Background(), testSet("")); err == nil {
+			t.Fatal("基线不可用时旧判据不成立（诊断非空）→ 必须拒绝（fail-closed）")
+		}
+	})
+}
+
+// TestBaselineRelativePure 直接钉 baselineRelativePassed / newDiagnostics 的判据（不跑子进程）。
+func TestBaselineRelativePure(t *testing.T) {
+	base := &dumpResult{ExitCode: 1, Complete: false, Diagnostics: []string{"w20", "w60"}}
+	same := &dumpResult{ExitCode: 1, Complete: false, Diagnostics: []string{"w60", "w20"}}
+	if !baselineRelativePassed(same, base) {
+		t.Fatal("同集合（顺序无关）应通过")
+	}
+	if got := newDiagnostics([]string{"w60", "w20"}, []string{"w20", "w60"}); len(got) != 0 {
+		t.Fatalf("无新增诊断，实际 %v", got)
+	}
+	// 候选少一条诊断：无新增（仍通过）。
+	if !baselineRelativePassed(&dumpResult{ExitCode: 1, Complete: false, Diagnostics: []string{"w20"}}, base) {
+		t.Fatal("候选比基线少诊断（无新增）也应通过")
+	}
+	// 候选多一条：拒。
+	extra := &dumpResult{ExitCode: 1, Complete: false, Diagnostics: []string{"w20", "w60", "patch: entry \"acpx\" not found"}}
+	if baselineRelativePassed(extra, base) {
+		t.Fatal("候选新增一条诊断必须拒")
+	}
+	if got := newDiagnostics(extra.Diagnostics, base.Diagnostics); len(got) != 1 {
+		t.Fatalf("应识别出 1 条新增，实际 %v", got)
+	}
+	// 重数：基线只出现过 1 次的诊断，候选出现 2 次 → 多出的那次算新增。
+	dup := &dumpResult{ExitCode: 1, Complete: false, Diagnostics: []string{"w20", "w60", "w20"}}
+	if baselineRelativePassed(dup, base) {
+		t.Fatal("重数扣减后仍有一条新增（w20 第二次）→ 必须拒")
+	}
+	// 解析失败（无 x-cordis）的候选 → 拒。
+	if baselineRelativePassed(&dumpResult{ParseError: "boom"}, base) {
+		t.Fatal("候选 ParseError 必须拒")
+	}
+	// complete 不一致 → 拒。
+	if baselineRelativePassed(&dumpResult{ExitCode: 1, Complete: true}, base) {
+		t.Fatal("complete 不一致必须拒")
+	}
+	// 退出码不一致 → 拒。
+	if baselineRelativePassed(&dumpResult{ExitCode: 0, Complete: false}, base) {
+		t.Fatal("退出码不一致必须拒")
+	}
 }

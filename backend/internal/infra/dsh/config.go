@@ -31,7 +31,8 @@ const (
 	PatchFlag = "--patch"
 	// dumpSchemaFlag dsh 的配置转储子命令。
 	//
-	// 判据落在 `--dump-config-schema` 上（**已对 0.2.1-rc.2 实测核对；2026-11-06 在 0.2.2-rc.1 复测核对**）：
+	// 判据落在 `--dump-config-schema` 上（**已对 0.2.1-rc.2 实测核对；2026-11-06 在 0.2.2-rc.1 复测核对；
+	// 2026-12-17 在 0.3.0-rc.3 复测核对：判据改**基线相对**——见 validate 与 exec-plan §3.1**）：
 	// 只有它输出 JSON 并带
 	// `x-cordis.{complete,diagnostics}`；`--dump-config` 输出的是 YAML、诊断只写 stderr，判据不好机器化。
 	// 代价：schema dump 会 import 各插件模块（可能初始化 profile）——所以 staging home 是必需的。
@@ -640,13 +641,19 @@ type dumpResult struct {
 	ExitCode int
 	// Complete `x-cordis.complete`（false = 有 entry 没被解析成完整形态）。
 	Complete bool
-	// Diagnostics `x-cordis.diagnostics` 的逐条文本（**空**才是通过）。
+	// Diagnostics `x-cordis.diagnostics` 的逐条文本。
 	Diagnostics []string
 	// Raw 原始输出（截断后进错误文案，便于用户自己看）。
 	Raw string
+	// ParseError 非空 = 输出解析不出 x-cordis（"无法校验"）。
+	//
+	// 与 Diagnostics 分开记：Diagnostics 是**底座给出的**诊断（可被基线相对比较），而 ParseError 是
+	// **我们自己的**解析失败（= 这份 dump 不构成可比较的证据，不能拿来当基线）。
+	ParseError string
 }
 
-// validate 把候选文件**作为 `--patch` 递进去跑一次 dump**。
+// validate 把候选文件**作为 `--patch` 递进去跑一次 dump**，并与**同 staging、同 profile 的
+// `无 --patch` 基线 dump** 做**基线相对**比较（见 exec-plan §3.1 的改判）。
 //
 // 为什么必须有这一级，而且判据不能只看退出码（v11 `dsh_validate.go` 的结论，这里是它的落点）：
 // dsh 的 patch 层有三条**静默失败**，全部不改退出码：
@@ -656,10 +663,25 @@ type dumpResult struct {
 //	③ patch 里除 `id` 外的键被**原样拷到目标 entry 上** ⇒ 把 `config` 拼成 `configs` 会被当成
 //	   entry 的一个新属性挂上去，`config` 一动不动，**完全无声**。
 //
-// 所以判据是 **exitCode == 0 且 `x-cordis.diagnostics` 为空 且 `x-cordis.complete == true`**。
-// 只看 exitCode 会把"补丁没打到任何一行"当成成功。还有一条机制依据让这一级不是"看起来合理"：
-// dsh 的 `include` 实现逐字说它的 patch 语义「shared by mounting (applyPatches) and offline config
-// tooling (dsh --dump-config) **so a dump can never drift from what boots**」——dump 走的就是启动那条路。
+// 0.2.2-rc.1 的绝对判据是 **exitCode == 0 且 `x-cordis.diagnostics` 为空 且 `x-cordis.complete == true`**。
+// 0.3.0-rc.3 起那条**不再成立**（上游 intrinsic，与我们的覆写层无关）：`dsh-base` 的
+// `upstream-skills`（`skillsUrls` 的 transform 回调）与 `tool-document`（`activationSkills` 的 regex）
+// 让对应的 schema 投影 entry 只能是 `status=partial` → `x-cordis.complete` 恒 false、exitCode 恒 1，
+// 连上游自带的 `acp`/`sdk` 模板同样如此（实测：`--profile acp --dump-config-schema` → complete=false +
+// 1 条 `/60` warning）。所以要改判为**基线相对**：
+//
+//  1. 先在同一 staging 上跑一次**无 `--patch` 候选的基线 dump**（`--profile mate-acp --dump-config-schema`），
+//     拿到基线的 `{ExitCode, Complete, Diagnostics}`；
+//  2. 候选 dump 通过 iff：候选的 diagnostics 没有**基线之外的新增**（基线诊断按重数扣减后的集合为空）
+//     且 `candidate.Complete == baseline.Complete` 且 `candidate.ExitCode == baseline.ExitCode`；
+//  3. 语义：门原来挡的「patch 没打到任何一行 / 未知 config key / 拼错 configs」= 候选**新增**的诊断
+//     ——基线相对方法不丢这些能力；基线自带的（上游 intrinsic）不判失败；
+//  4. 基线跑失败/解析失败（进程跑不起来、或输出解析不出 x-cordis）→ **退回旧的 `dumpPassed` 三条**
+//     （fail-closed：不拿"没有基线"当通过）。此时一旦上游把 complete 修回 true，旧判据照样成立。
+//
+// 还有一条机制依据让这一级不是"看起来合理"：dsh 的 `include` 实现逐字说它的 patch 语义
+// 「shared by mounting (applyPatches) and offline config tooling (dsh --dump-config) **so a dump
+// can never drift from what boots**」——dump 走的就是启动那条路。
 //
 // 三条纪律：
 //   - **必须在 staging `DSH_HOME` 上跑**：dump 是 boot-free 的，但 `prepareProfile` 会建 profile 目录；
@@ -694,9 +716,50 @@ func (s *syncer) validate(ctx context.Context, candidate []byte) error {
 	if _, err := provisionProfileAtDshHome(filepath.Join(staging, "dsh")); err != nil {
 		return fmt.Errorf("向 staging DSH_HOME 预置 mate-acp profile 失败：%w", err)
 	}
-	// 用**本 adapter 自己的**启动形态（adapter 拥有 Command/Args 的知识），交给 `--patch` 与 dump。
+
+	// ① 基线 dump：同 staging、同 profile、**不带候选 --patch**。它给出"上游 intrinsic 的那组诊断"。
+	base, baseErr := s.runDump(ctx, staging, "")
+	// ② 候选 dump：把候选作为 `--patch` 递进去（在同 staging 上跑；staging 用后即清）。
+	res, err := s.runDump(ctx, staging, cand)
+	if err != nil {
+		return fmt.Errorf("跑 dsh 校验门失败（%s）：%w", s.dshBin, err)
+	}
+	// 基线不可用（跑不起来/解析失败）→ 退回旧的绝对三条判据（fail-closed，不静默放宽）。
+	baselineUsable := baseErr == nil && base != nil && base.ParseError == ""
+	if baselineUsable {
+		if baselineRelativePassed(res, base) {
+			return nil
+		}
+		return fmt.Errorf("判据（候选相对同 profile 无 patch 基线：无新增诊断、complete 一致、退出码一致）未成立：%s",
+			describeDumpDelta(res, base))
+	}
+	// —— 退路：旧口径 ——
+	if dumpPassed(res) {
+		return nil
+	}
+	parts := []string{fmt.Sprintf("退出码 %d", res.ExitCode)}
+	if !res.Complete {
+		parts = append(parts, "x-cordis.complete=false")
+	}
+	if len(res.Diagnostics) > 0 {
+		parts = append(parts, strings.Join(res.Diagnostics, "；"))
+	}
+	if res.ParseError != "" {
+		parts = append(parts, res.ParseError)
+	}
+	return fmt.Errorf("判据（退出码 0 + x-cordis.complete=true + 诊断为空）未同时成立：%s", strings.Join(parts, "，"))
+}
+
+// runDump 在 staging DSH_HOME 上跑一次 `--dump-config-schema`（patchPath 为空 = 无 `--patch` 的基线）。
+//
+// 用**本 adapter 自己的**启动形态（`Args`：`--profile mate-acp`），交给 `--patch` 与 dump。
+// 返回的 error 只表示**进程没能跑起来**；进程以非零退出仍是正常结果（0.3.0 的 baseline 恒 exit 1）。
+func (s *syncer) runDump(ctx context.Context, staging, patchPath string) (*dumpResult, error) {
 	args := append([]string{}, Args...)
-	args = append(args, PatchFlag, cand, dumpSchemaFlag)
+	if patchPath != "" {
+		args = append(args, PatchFlag, patchPath)
+	}
+	args = append(args, dumpSchemaFlag)
 
 	timeout := s.timeout
 	if timeout <= 0 {
@@ -718,7 +781,7 @@ func (s *syncer) validate(ctx context.Context, candidate []byte) error {
 	if ee, ok := runErr.(*exec.ExitError); ok {
 		res.ExitCode = ee.ExitCode()
 	} else if runErr != nil {
-		return fmt.Errorf("跑 dsh 校验门失败（%s）：%w", s.dshBin, runErr)
+		return nil, runErr
 	}
 	// **先解析完整输出，再为"给人看的证据"截断**——顺序反了就会把大 dump 截成非法 JSON，
 	// 于是每一份稍大的候选都被判成"无法校验"（2026-10-10 实测踩到：dsh 的 schema dump 本来就
@@ -728,15 +791,13 @@ func (s *syncer) validate(ctx context.Context, candidate []byte) error {
 	if se := strings.TrimSpace(stderr.String()); se != "" {
 		res.Diagnostics = append(res.Diagnostics, "stderr: "+firstLine(se))
 	}
-	// 解析 `x-cordis`（dump 的输出是 JSON；解析不了就是"无法校验"→ 记诊断而不是当成通过）。
+	// 解析 `x-cordis`（dump 的输出是 JSON；解析不了就是"无法校验"→ 记 ParseError 而不是当成通过）。
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		// 带上**证据**：只说"不是 JSON"的话，看到的就是一句无法行动的话。
-		res.Diagnostics = append(res.Diagnostics,
-			"dump 输出不是 JSON：无法校验（输出开头："+clipText(firstLine(raw), 200)+"）")
+		res.ParseError = "dump 输出不是 JSON：无法校验（输出开头：" + clipText(firstLine(raw), 200) + "）"
 	} else if xc, _ := doc["x-cordis"].(map[string]any); xc == nil {
-		res.Diagnostics = append(res.Diagnostics,
-			"dump 输出里没有 x-cordis：无法校验（输出开头："+clipText(firstLine(raw), 200)+"）")
+		res.ParseError = "dump 输出里没有 x-cordis：无法校验（输出开头：" + clipText(firstLine(raw), 200) + "）"
 	} else {
 		if b, ok := xc["complete"].(bool); ok {
 			res.Complete = b
@@ -751,22 +812,72 @@ func (s *syncer) validate(ctx context.Context, candidate []byte) error {
 			res.Diagnostics = append(res.Diagnostics, fmt.Sprintf("%v", d))
 		}
 	}
-	if dumpPassed(res) {
-		return nil
-	}
-	parts := []string{fmt.Sprintf("退出码 %d", res.ExitCode)}
-	if !res.Complete {
-		parts = append(parts, "x-cordis.complete=false")
-	}
-	if len(res.Diagnostics) > 0 {
-		parts = append(parts, strings.Join(res.Diagnostics, "；"))
-	}
-	return fmt.Errorf("判据（退出码 0 + x-cordis.complete=true + 诊断为空）未同时成立：%s", strings.Join(parts, "，"))
+	return res, nil
 }
 
-// dumpPassed 校验门的判据（三条同时成立）。
+// baselineRelativePassed 基线相对判据（exec-plan §3.1 改判）：
+//
+//	候选 diagnostics 无「基线之外的新增」（按重数扣减后不剩） && Complete 一致 && ExitCode 一致。
+//
+// 只看"候选与基线完全相同"是不对的：上游 intrinsic 的警告随 profile 变化，而我们要的是
+// **没有新增**（新增 = 候选 patch 造成的诊断）。反过来，候选少了诊断也照过（不会变坏）。
+func baselineRelativePassed(candidate, baseline *dumpResult) bool {
+	if candidate == nil || baseline == nil {
+		return false
+	}
+	if candidate.ParseError != "" {
+		return false
+	}
+	if candidate.Complete != baseline.Complete || candidate.ExitCode != baseline.ExitCode {
+		return false
+	}
+	return len(newDiagnostics(candidate.Diagnostics, baseline.Diagnostics)) == 0
+}
+
+// newDiagnostics 返回 candidate 里「基线之外新增」的诊断（按重数扣减：基线里出现 n 次，候选最多抵消 n 次）。
+func newDiagnostics(candidate, baseline []string) []string {
+	budget := make(map[string]int, len(baseline))
+	for _, d := range baseline {
+		budget[d]++
+	}
+	var added []string
+	for _, d := range candidate {
+		if budget[d] > 0 {
+			budget[d]--
+			continue
+		}
+		added = append(added, d)
+	}
+	return added
+}
+
+// describeDumpDelta 把"基线相对为何不成立"渲染成一句可行动的话（进错误文案）。
+func describeDumpDelta(res, base *dumpResult) string {
+	var parts []string
+	if res.ParseError != "" {
+		parts = append(parts, res.ParseError)
+	}
+	if res.ExitCode != base.ExitCode {
+		parts = append(parts, fmt.Sprintf("退出码 候选 %d ≠ 基线 %d", res.ExitCode, base.ExitCode))
+	}
+	if res.Complete != base.Complete {
+		parts = append(parts, fmt.Sprintf("x-cordis.complete 候选 %v ≠ 基线 %v", res.Complete, base.Complete))
+	}
+	if added := newDiagnostics(res.Diagnostics, base.Diagnostics); len(added) > 0 {
+		parts = append(parts, "新增诊断："+strings.Join(added, "；"))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, fmt.Sprintf("退出码 %d，complete=%v，诊断 %d 条", res.ExitCode, res.Complete, len(res.Diagnostics)))
+	}
+	return strings.Join(parts, "，")
+}
+
+// dumpPassed 校验门的**旧**判据（三条同时成立）。
+//
+// 0.3.0-rc.3 起上游 intrinsic 地 complete=false，所以它只作为**基线不可用时的 fail-closed 退路**保留
+// （见 validate）。
 func dumpPassed(res *dumpResult) bool {
-	return res != nil && res.ExitCode == 0 && res.Complete && len(res.Diagnostics) == 0
+	return res != nil && res.ParseError == "" && res.ExitCode == 0 && res.Complete && len(res.Diagnostics) == 0
 }
 
 // clipText 截断一段文本（诊断里只放开头，避免把整份 dump 塞进错误消息）。

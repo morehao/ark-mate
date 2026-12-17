@@ -1,8 +1,8 @@
 package acp
 
-// 一次性升级探针（0.2.1-rc.2 → 0.2.2-rc.1）· 凭据热生效（H6 核心）。
+// 一次性升级探针（0.2.2-rc.1 → 0.3.0-rc.3）· 凭据热生效（H6 核心）。
 //
-// 默认跳过；`DSH_UPGRADE_PROBE=1` 显式运行。验证 0.2.2-rc.1 上「原生凭据文档 → 热生效」的核心事实：
+// 默认跳过；`DSH_UPGRADE_PROBE=1` 显式运行。验证 0.3.0-rc.3 上「原生凭据文档 → 热生效」的核心事实：
 // 同一进程内把文档的 refs 从 key-A 改成 key-B（平台式临时文件 + 原子 rename），**下一轮请求**的
 // Authorization 就是 key-B（未重启）。用一个本地 mock OpenAI 端点捕捉 Authorization 头取证。
 //
