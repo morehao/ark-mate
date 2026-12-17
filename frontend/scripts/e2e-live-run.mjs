@@ -34,11 +34,14 @@ async function main() {
   console.log(`真会话 e2e  prompt=${JSON.stringify(PROMPT)} base=${E2E_BASE}\n`)
 
   // 1) REST 创建（真实 dial + session/new；带 prompt → 首轮异步开跑）
+  // v33 起 `permission_mode` **必传**（三档之一）：缺键/空串 → 40001 invalid_permission_mode。
+  // 真会话 e2e 只发一句无害的问候，用三档里最保守的「仅写工作区」。
+  const PERMISSION_MODE = process.env.E2E_PERMISSION_MODE || 'workspace-write'
   console.log('· POST /v1/mate/sessions …')
   const r = await fetch(API + '/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...AUTH },
-    body: JSON.stringify({ prompt: PROMPT }),
+    body: JSON.stringify({ prompt: PROMPT, permission_mode: PERMISSION_MODE }),
   })
   const env = await r.json()
   if (env.code !== 0) {

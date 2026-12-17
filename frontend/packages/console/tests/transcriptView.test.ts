@@ -70,6 +70,43 @@ describe('工具语义行', () => {
     assert.equal(view.statusLabel, '搜索失败')
   })
 
+  // —— dsh 0.3.0 起的新工具名（0.2.x 无）：走的是同一套 groupOf 正则，不改名表（决策 C3）——
+  it('apply_patch（0.3.0 新默认开）落 modify 组：kind 是 other、靠 title 的 patch 正则命中', () => {
+    // dsh-acp 的 toolCallUpdate 对一切通用工具硬编码 kind:'other' → 不是 byKind 查表，是正则分支。
+    const view = toolView(base('tool', 'ap', {
+      title: 'apply_patch',
+      toolKind: 'other',
+      status: 'completed',
+      input: { input: '*** Begin Patch\n*** Add File: hello.txt\n+hello\n*** End Patch' },
+    }))
+    assert.equal(view.group, 'modify')
+    assert.equal(view.icon, 'edit')
+    // 入参没有 file_path 之类 ⇒ primary 落 label/title（不猜）
+    assert.equal(view.primary, 'apply_patch')
+  })
+
+  it('document_convert / document_render / document_recalculate（0.3.0 的 document_*）落 other 组', () => {
+    for (const title of ['document_convert', 'document_render', 'document_recalculate']) {
+      const view = toolView(base('tool', `doc-${title}`, {
+        title,
+        toolKind: 'other',
+        status: 'completed',
+        input: { input: '/a.xlsx' },
+      }))
+      assert.equal(view.group, 'other', `${title} 应落 other`)
+    }
+  })
+
+  it('web_search title 走 research（同名 0.3.0 新 web_search 的默认 provider 不影响分组）', () => {
+    const view = toolView(base('tool', 'ws2', {
+      title: 'web_search',
+      toolKind: 'other',
+      status: 'completed',
+      input: { queries: ['深圳 天气'] },
+    }))
+    assert.equal(view.group, 'research')
+  })
+
   it('连续工具摘要取主导类别 + 第一个对象', () => {
     const reads = [
       toolView(base('tool', 'r1', { title: 'Read', toolKind: 'read', status: 'completed', input: { file_path: '/a/one.ts' } })),
@@ -409,6 +446,32 @@ describe('工具详情渲染器', () => {
       input: { queries: ['没有结果'] },
     }))
     assert.equal(empty?.results?.length, 0)
+    assert.ok(empty?.notes.some((note) => note.includes('不可用')))
+  })
+
+  it('apply_patch（0.3.0 新默认开）：modify 分支只显 summary、不产 diff（已知未覆盖，决策 C3）', () => {
+    // apply_patch 的入参只有 { input: '*** Begin Patch…' } —— diffFromInput 只认 old_string/new_string/content
+    // → 读不到 → 落 { kind:'summary' } 纯文本（无 diff 视图；可接受，记「已知未覆盖」）。
+    const detail = toolDetail(base('tool', 'ap1', {
+      title: 'apply_patch',
+      toolKind: 'other',
+      status: 'completed',
+      input: { input: '*** Begin Patch\n*** Add File: hello.txt\n+hello from apply_patch\n*** End Patch' },
+      output: 'Success. Updated the following files:\nA hello.txt',
+    }))
+    assert.equal(detail?.kind, 'summary')
+    assert.equal(detail?.diff, undefined)
+    assert.ok((detail?.summary ?? '').includes('Success. Updated the following files'))
+  })
+
+  it('apply_patch：没有 output 时也只是降级 summary（不抛错、不编 diff）', () => {
+    const empty = toolDetail(base('tool', 'ap2', {
+      title: 'apply_patch',
+      toolKind: 'other',
+      status: 'completed',
+      input: { input: '*** Begin Patch\n*** End Patch' },
+    }))
+    assert.equal(empty?.kind, 'summary')
     assert.ok(empty?.notes.some((note) => note.includes('不可用')))
   })
 
