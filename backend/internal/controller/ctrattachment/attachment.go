@@ -33,7 +33,7 @@ func NewAttachmentCtr(svc svcattachment.AttachmentSvc) AttachmentCtr {
 
 // registerReq `POST /attachments` 的请求体（收口后只收 file_id，不再收 multipart 流）。
 type registerReq struct {
-	// FileID 上传面 `POST /files` 返回的 file_id（= core_file_upload.id）。
+	// FileID 上传面 `POST /files` 返回的 file_id（= core_file.id）。
 	FileID string `json:"file_id"`
 	// Name 可选展示名；缺省用上传时的原始名。
 	Name string `json:"name"`
@@ -79,7 +79,7 @@ func (h *attachmentCtr) Get(c *gin.Context) {
 	gincontext.Success(c, resp)
 }
 
-// ConvertPDF `POST /files/:id/convert-pdf`：把某 file_id（= core_file_upload.id）的 office 文档在
+// ConvertPDF `POST /files/:id/convert-pdf`：把某 file_id（= core_file.id）的 office 文档在
 // 服务端转成 PDF，**直接以 `application/pdf` 字节流返回**（不是 JSON 信封——调用方要的是 PDF 字节，
 // 前端拿去喂 PdfRenderer）。
 //

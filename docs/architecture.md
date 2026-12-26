@@ -198,7 +198,7 @@ internal/persistence/model（实体定义）被上面三者依赖，自身不依
 
 ### 5.1 载体与代数
 
-持久层是单文件 SQLite（纯 Go 驱动，`CGO_ENABLED=0`），自管迁移（`schema_migrations`）。**当前 schema 代数 = `latestSchemaVersion()` = 39**（取 `migrate.go` 的 `schemaMigrations` 数组最后一项；v21 以后的版本步各由一个 `migrate_v*.go` 出 `migration` 字面量。近期版本步：v33 资料库目录树三表、v34 产物溯源 `artifacts` 表 + `library_nodes` 两列、v35 `artifacts.path`、v36 `runs.token_usage_json`、v37 `llm_calls` 表、v38 `inputs.attachments`、v39 `models` 思考能力三列），判断代数一律看这个函数，不照抄决策号。库版本高于本二进制时**拒绝启动**；「就地改写既有数据」的迁移执行前会先把库文件复制进 `<数据目录>/backups/`（目录 0700、文件 0600）。
+持久层是单文件 SQLite（纯 Go 驱动，`CGO_ENABLED=0`），自管迁移（`schema_migrations`）。**当前 schema 代数 = `latestSchemaVersion()` = 45**（取 `migrate.go` 的 `schemaMigrations` 数组最后一项；v21 以后的版本步各由一个 `migrate_v*.go` 出 `migration` 字面量。近期版本步：v33 资料库目录树三表、v34 产物溯源 `artifacts` 表 + `library_nodes` 两列、v35 `artifacts.path`、v36 `runs.token_usage_json`、v37 `llm_calls` 表、v38 `inputs.attachments`、v39 `models` 思考能力三列、v40 apps 两表、v41 `apps.source`、v42 `apps` 使用说明三列、v43 `sessions.last_active_at`、v44 控制面认证四表、v45 golib filestore v1.43.5 表改名），判断代数一律看这个函数，不照抄决策号。库版本高于本二进制时**拒绝启动**；「就地改写既有数据」的迁移执行前会先把库文件复制进 `<数据目录>/backups/`（目录 0700、文件 0600）。
 
 分两张看（只列主键 PK / 外键 FK / 唯一键 UK，连出表间引用）。
 
@@ -396,7 +396,7 @@ erDiagram
 | 专家 | `/experts`（六接口：列表带 `has_instructions`、详情含正文、`POST/PUT/DELETE/PATCH`）|
 | 资源 | `/providers` · `/providers/:id/probe` · `/models` · `/models/catalog` · `/models/sync` |
 | 空间 | `/workspaces` · `…/browse` · `…/files`（列目录内容，非上传）· `…/pick-directory` |
-| 上传（全局唯一收字节面）| `/files`（ginupload：`POST` 按 `content_hash` 内容寻址去重 + `check-exist` / `:id` / `presign-url` / `redirect` / `serve` / `multipart` 分片） |
+| 上传（全局唯一收字节面）| `/files`（ginupload：`POST` 按 `content_hash` 内容寻址去重 + `exists-by-hash` / `:id` / `presign-url` / `redirect` / `serve` / `multipart` 分片） |
 | 附件 | `/attachments`（`POST` 只收 JSON `{file_id}` 建索引 / `DELETE` / `GET`；字节预览/下载走 `/files/:id/presign-url` + `/objects`） |
 | 产物溯源 | `/artifacts`（`POST` 只建索引不收流）· `/artifacts/:id` · `/sessions/:id/artifacts`（v34）|
 | 资料库 | `/library` · `/materials/nodes`（`?category=` 分栏）· `/materials/nodes/:id` · `/materials/import-artifact`（产物收录，v34）|

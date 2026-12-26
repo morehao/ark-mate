@@ -240,7 +240,7 @@ func (as *assembly) startStore(ctx context.Context) error {
 			return fatalErr("serve: 打开持久层 %s: %v", cfg.DBPath, err)
 		}
 		as.st = opened
-		// 附件字节存储（v32）：core_file / core_file_upload 两表由 golib filestore 建——这是
+		// 附件字节存储（v32）：core_file / core_file_blob 两表由 golib filestore 建——这是
 		// 本仓「不用 gorm AutoMigrate」纪律的**唯一显式例外**（事实源在组件里，已登记进
 		// docs/agents/build-and-runtime.md）。在自管迁移（store.Open 里）之后调一次，幂等。
 		if err := attachmentstore.Migrate(opened.DB()); err != nil {
@@ -671,7 +671,7 @@ func (as *assembly) startAuthn(ctx context.Context) error {
 
 // startRouter 用已绑定的监听器与已构造的控制器装配 HTTP 引擎（HTTP 服务由 app 壳启停）。
 func (as *assembly) startRouter(ctx context.Context) error {
-	var fileStore *filestore.FileStore
+	var fileStore *filestore.Store
 	if as.attachStore != nil {
 		fileStore = as.attachStore.FileStore()
 	}

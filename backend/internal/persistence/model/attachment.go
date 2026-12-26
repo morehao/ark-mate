@@ -6,7 +6,7 @@ import "time"
 const (
 	// TableNameAttachment 平台附件业务索引（指向 golib filestore 的 upload 行）。
 	//
-	// 分工（附件链路设计 §3.1）：字节落盘 / 内容寻址去重 / `core_file`、`core_file_upload`
+	// 分工（附件链路设计 §3.1）：字节落盘 / 内容寻址去重 / `core_file`、`core_file_blob`
 	// 两表归 golib `filestore`；本表只承载 filestore 不知道的**平台语义**——会话归属、
 	// 投递形态（kind）、生命周期（state）、探测后的真实 MIME、用户可见文件名。
 	TableNameAttachment = "attachments"
@@ -39,7 +39,7 @@ const (
 type AttachmentEntity struct {
 	// ID 平台附件 id，`att_<26位ULID>`（internal/core/object/objid.New(objid.Attachment)）。
 	ID string `gorm:"column:id;primaryKey"`
-	// UploadID 指向 `core_file_upload.id`（golib FileDetail.FileUploadID）；读字节走 filestore.Open(upload_id)。
+	// UploadID 指向 `core_file.id`（golib File.ID）；读字节走 filestore.Open(upload_id)。
 	UploadID string `gorm:"column:upload_id;not null"`
 	// SessionID 归属会话（pending 阶段可空，挂载时补）。指向 sessions.id。
 	SessionID string `gorm:"column:session_id;not null;default:''"`

@@ -13,7 +13,7 @@ import (
 // 分工：本文件只**采集只读事实**，`internal/bootstrap/maintenance` 只负责翻成三档结论。
 //
 // 判据（设计 §3.5）：`attachments` 有行，但
-//   - `core_file_upload` 里找不到对应 upload 行（或指向的 `core_file` 缺失）→ `missing`（悬挂）；
+//   - `core_file` 里找不到对应行（或指向的 `core_file_blob` 缺失）→ `missing`（悬挂）；
 //   - upload 行在、但磁盘 blob 文件不在 → `unreadable`（可重建性被破坏）。
 //
 // 只读：不建表、不写盘、不构造 writable 驱动（doctor 以 mode=ro 打开库）。因此这里用
@@ -28,7 +28,7 @@ type AttachmentDoctorFacts struct {
 	Pending int64 `json:"pending"`
 	Linked  int64 `json:"linked"`
 	Orphan  int64 `json:"orphan"`
-	// Missing `core_file_upload` 行找不到（或 core_file 缺失）的附件数。
+	// Missing `core_file` 行找不到（或 core_file_blob 缺失）的附件数。
 	Missing int64 `json:"missing"`
 	// Unreadable upload 行在、磁盘 blob 缺失的附件数。
 	Unreadable int64 `json:"unreadable"`

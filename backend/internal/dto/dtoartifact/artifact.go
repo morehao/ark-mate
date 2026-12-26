@@ -7,7 +7,7 @@ package dtoartifact
 //
 // 内联产物（text/table/link）不传 FileID，改传 ContentText。
 type RegisterReq struct {
-	// FileID 上传面 `POST /files` 返回的 file_id（= core_file_upload.id）；file 类产物必填。
+	// FileID 上传面 `POST /files` 返回的 file_id（= core_file.id）；file 类产物必填。
 	FileID string `json:"file_id"`
 	// ContentText 内联内容（text/table/link 类；file 类不传）。
 	ContentText string `json:"content_text"`

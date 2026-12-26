@@ -76,8 +76,8 @@ memory 模式写入断言 ×1）、解包 3 处（原生恢复 ×2、探测 resu
 
 | 词 | 指 | 落点 | 机器判据 |
 |---|---|---|---|
-| `attachments`（表） | **平台附件业务索引**：会话归属 + 投递形态（`kind`）+ 生命周期（`state`）+ 探测后 MIME + 用户文件名。**字节/去重/`core_file`·`core_file_upload` 两表归 golib `filestore`**，本表不存字节 | 表 `attachments`（v32）、`model.AttachmentEntity`、`dao.AttachmentDao`、`dtoattachment`/`svcattachment`/`ctrattachment`/`dtoattachment`、`objid.Attachment`（`att_` 前缀） | `attachment_table_test.go` 的 G1（列名+类型冻结 + 实体标签逐列一致）；G2（唯一写入点） |
-| `attachment_id`（外形 `att_…`） | **平台附件行身份**（指向 `attachments.id`），不是 blob 身份。指向 filestore upload 行的内部指针叫 `upload_id`（= `core_file_upload.id`，**不过 wire**） | `attachments.id`、请求体 `attachments: ["att_…"]` | 同 `_id` 通则：`_id` 指"指向某表 `id`"，`attachments.upload_id` → `core_file_upload.id` |
+| `attachments`（表） | **平台附件业务索引**：会话归属 + 投递形态（`kind`）+ 生命周期（`state`）+ 探测后 MIME + 用户文件名。**字节/去重/`core_file`·`core_file_blob` 两表归 golib `filestore`**（v1.43.5 起：`core_file` 逻辑文件、`core_file_blob` 物理内容），本表不存字节 | 表 `attachments`（v32）、`model.AttachmentEntity`、`dao.AttachmentDao`、`dtoattachment`/`svcattachment`/`ctrattachment`/`dtoattachment`、`objid.Attachment`（`att_` 前缀） | `attachment_table_test.go` 的 G1（列名+类型冻结 + 实体标签逐列一致）；G2（唯一写入点） |
+| `attachment_id`（外形 `att_…`） | **平台附件行身份**（指向 `attachments.id`），不是 blob 身份。指向 filestore upload 行的内部指针叫 `upload_id`（= `core_file.id`，**不过 wire**） | `attachments.id`、请求体 `attachments: ["att_…"]` | 同 `_id` 通则：`_id` 指"指向某表 `id`"，`attachments.upload_id` → `core_file.id` |
 
 **一列一义**：`kind` 只表达投递形态（`image`|`document`），不表达 MIME（MIME 只在 `mime_type`）；`state` 只表达生命周期（`pending`|`linked`|`orphan`）。**`attachments` 是本仓对 golib AutoMigrate 的唯一显式例外之外的表**——`core_file*` 走 `filestore.Migrate`（已登记 build-and-runtime.md），`attachments` 仍走自管迁移 v32。
 
@@ -87,8 +87,8 @@ memory 模式写入断言 ×1）、解包 3 处（原生恢复 ×2、探测 resu
 
 | 词 | 指 | 落点 | 机器判据 |
 |---|---|---|---|
-| `artifacts`（表，v34+v35） | **平台产物溯源索引**：哪次会话/哪一轮/哪个工具调用产出的（`session_id`/`run_id`/`tool_call_id`）+ 载体（`kind`：file/text/table/link）+ 生成时内容快照哈希（`content_sha256`）+ 是否被改动（`dirty`）。**不存字节**：`file` 类用 `upload_id` 指向 `core_file_upload`（字节在 filestore） | 表 `artifacts`、`model.ArtifactEntity`、`dao.ArtifactDao`、`dtoartifact`/`svcartifact`/`ctrartifact`、`objid.Artifact`（`art_` 前缀） | `artifact_table_test.go` 的 A-2（列名+类型冻结，**v34 CREATE + v35 ALTER 合并** + 实体标签逐列一致）；A-1（产物域不 import 资料库域）；A-3（`category='artifact' ⟺ provenance_id` 非空） |
-| `artifact_id`（外形 `art_…`） | **平台产物行身份**（指向 `artifacts.id`），不是 blob 身份。指向 filestore upload 行的指针仍是 `upload_id`（= `core_file_upload.id`）；资料库节点引用产物用 `library_nodes.provenance_id`（→ `artifacts.id`，可空串） | `artifacts.id`、`library_nodes.provenance_id`、`POST /artifacts` 响应 | 同 `_id` 通则 |
+| `artifacts`（表，v34+v35） | **平台产物溯源索引**：哪次会话/哪一轮/哪个工具调用产出的（`session_id`/`run_id`/`tool_call_id`）+ 载体（`kind`：file/text/table/link）+ 生成时内容快照哈希（`content_sha256`）+ 是否被改动（`dirty`）。**不存字节**：`file` 类用 `upload_id` 指向 `core_file`（字节在 filestore） | 表 `artifacts`、`model.ArtifactEntity`、`dao.ArtifactDao`、`dtoartifact`/`svcartifact`/`ctrartifact`、`objid.Artifact`（`art_` 前缀） | `artifact_table_test.go` 的 A-2（列名+类型冻结，**v34 CREATE + v35 ALTER 合并** + 实体标签逐列一致）；A-1（产物域不 import 资料库域）；A-3（`category='artifact' ⟺ provenance_id` 非空） |
+| `artifact_id`（外形 `art_…`） | **平台产物行身份**（指向 `artifacts.id`），不是 blob 身份。指向 filestore 逻辑文件的指针仍是 `upload_id`（= `core_file.id`）；资料库节点引用产物用 `library_nodes.provenance_id`（→ `artifacts.id`，可空串） | `artifacts.id`、`library_nodes.provenance_id`、`POST /artifacts` 响应 | 同 `_id` 通则 |
 | `path`（`artifacts.path`，**v35 新增列**） | **工作区相对路径**（相对会话 `sessions.cwd`）：仅「dsh `present` 工具声明为交付物的工作区文件」得来的 `file` 类产物有值（**write/edit 写出的文件不登记为产物**，见下条「口径」）；显式上传/内联产物为空串。用途：`dirty` 惰性判定时**定位工作区原文件**（否则只有 `title`=basename，子目录文件定位不到） | `artifacts.path`、`dtoartifact` 的 `Path` | A-2 列冻结（含 path）；**不是** `title`（title 始终是展示名=basename） |
 | `dirty`（`artifacts.dirty`） | **1 = 工作区原文件已与生成时快照不一致**（或原文件已删）；0 = 未改。**惰性判定**：仅详情 `GET /artifacts/:id` 重算工作区哈希比对 `content_sha256` 并回写，**列表页不算**（R6）。`path=''` 的产物不判 | `artifacts.dirty` | 行为测试（`artifactextract_test.go` 的 `TestArtifactDirty_*`） |
 

@@ -109,7 +109,7 @@ type MaterialSvc interface {
 
 // ArtifactRef 产物信息的**窄端口**（由 svcartifact/装配根适配，本包不 import svcartifact）。
 //
-// 只暴露收录真正用到的字段；ArtifactID 对应 artifacts.id，UploadID 对应 core_file_upload.id。
+// 只暴露收录真正用到的字段；ArtifactID 对应 artifacts.id，UploadID 对应 core_file.id。
 type ArtifactRef struct {
 	ID        string
 	SessionID string

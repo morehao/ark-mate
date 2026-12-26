@@ -45,7 +45,7 @@ func newFakeBlob() *fakeBlob {
 	return &fakeBlob{data: map[string][]byte{}, mime: map[string]string{}, path: map[string]string{}}
 }
 
-func (f *fakeBlob) UploadAndRecord(_ context.Context, req BlobUploadRequest) (BlobDetail, error) {
+func (f *fakeBlob) Upload(_ context.Context, req BlobUploadRequest) (BlobDetail, error) {
 	b, err := io.ReadAll(req.Reader)
 	if err != nil {
 		return BlobDetail{}, err
@@ -54,23 +54,23 @@ func (f *fakeBlob) UploadAndRecord(_ context.Context, req BlobUploadRequest) (Bl
 	id := "upl_" + string(rune('0'+f.nextID))
 	f.data[id] = b
 	f.mime[id] = req.MimeType
-	return BlobDetail{FileUploadID: id, ContentHash: req.ContentHash, Size: int64(len(b)), MimeType: req.MimeType, Name: req.Name}, nil
+	return BlobDetail{FileID: id, ContentHash: req.ContentHash, Size: int64(len(b)), MimeType: req.MimeType, Name: req.Name}, nil
 }
 func (f *fakeBlob) Open(_ context.Context, uploadID string) (io.ReadCloser, BlobDetail, error) {
 	b, ok := f.data[uploadID]
 	if !ok {
 		return nil, BlobDetail{}, io.EOF
 	}
-	return io.NopCloser(bytes.NewReader(b)), BlobDetail{FileUploadID: uploadID, Size: int64(len(b)), MimeType: f.mime[uploadID]}, nil
+	return io.NopCloser(bytes.NewReader(b)), BlobDetail{FileID: uploadID, Size: int64(len(b)), MimeType: f.mime[uploadID]}, nil
 }
-func (f *fakeBlob) GetFile(_ context.Context, uploadID string) (BlobDetail, error) {
+func (f *fakeBlob) Get(_ context.Context, uploadID string) (BlobDetail, error) {
 	b, ok := f.data[uploadID]
 	if !ok {
 		return BlobDetail{}, io.EOF
 	}
-	return BlobDetail{FileUploadID: uploadID, Size: int64(len(b)), MimeType: f.mime[uploadID]}, nil
+	return BlobDetail{FileID: uploadID, Size: int64(len(b)), MimeType: f.mime[uploadID]}, nil
 }
-func (f *fakeBlob) DeleteFile(_ context.Context, uploadID string) error {
+func (f *fakeBlob) Delete(_ context.Context, uploadID string) error {
 	delete(f.data, uploadID)
 	return nil
 }
@@ -167,13 +167,13 @@ func bigPNG() []byte {
 func TestRegisterLargeImageKindImage(t *testing.T) {
 	svc, _, bl := newSvc()
 	data := bigPNG()
-	detail, err := bl.UploadAndRecord(context.Background(), BlobUploadRequest{
+	detail, err := bl.Upload(context.Background(), BlobUploadRequest{
 		Name: "样机 (37).png", Size: int64(len(data)), MimeType: "image/png", Reader: bytes.NewReader(data),
 	})
 	if err != nil {
 		t.Fatalf("落字节失败：%v", err)
 	}
-	resp, err := svc.Register(context.Background(), detail.FileUploadID, "样机 (37).png")
+	resp, err := svc.Register(context.Background(), detail.FileID, "样机 (37).png")
 	if err != nil {
 		t.Fatalf(">512 字节的真图应能建索引，got %v", err)
 	}
@@ -189,13 +189,13 @@ func TestRegisterLargeImageKindImage(t *testing.T) {
 func TestRegisterFakeImageLargeRejected(t *testing.T) {
 	svc, _, bl := newSvc()
 	data := bytes.Repeat([]byte("not a png at all "), 40) // 680 字节，声明 image/png
-	detail, err := bl.UploadAndRecord(context.Background(), BlobUploadRequest{
+	detail, err := bl.Upload(context.Background(), BlobUploadRequest{
 		Name: "fake.png", Size: int64(len(data)), MimeType: "image/png", Reader: bytes.NewReader(data),
 	})
 	if err != nil {
 		t.Fatalf("落字节失败：%v", err)
 	}
-	_, err = svc.Register(context.Background(), detail.FileUploadID, "fake.png")
+	_, err = svc.Register(context.Background(), detail.FileID, "fake.png")
 	if err == nil || codeOf(t, err) != 40001 || !strings.Contains(err.Error(), "attachment_unsupported_type") {
 		t.Fatalf("伪装图应 40001 attachment_unsupported_type，got %v", err)
 	}
@@ -251,14 +251,14 @@ func (f *fakeConverter) ConvertFile(_ context.Context, inputPath, name string) (
 // 预置一条已落字节的 document 上传（返回其 uploadID）。
 func seedDoc(t *testing.T, bl *fakeBlob) string {
 	t.Helper()
-	detail, err := bl.UploadAndRecord(context.Background(), BlobUploadRequest{
+	detail, err := bl.Upload(context.Background(), BlobUploadRequest{
 		ContentHash: "h", Name: "xian-weather.docx", Size: 4, MimeType: "application/octet-stream",
 		Reader: strings.NewReader("DOCX"),
 	})
 	if err != nil {
 		t.Fatalf("预置字节失败：%v", err)
 	}
-	return detail.FileUploadID
+	return detail.FileID
 }
 
 func TestConvertToPDFSuccess(t *testing.T) {

@@ -137,7 +137,7 @@ func (x *artifactExtractor) persist(sessionID, runID, toolCallID, title, path, m
 	ctx := context.Background()
 	sum := sha256.Sum256(buf)
 	hash := hex.EncodeToString(sum[:])
-	detail, err := x.attach.UploadAndRecord(ctx, attachmentstore.UploadAndRecordRequest{
+	detail, err := x.attach.Upload(ctx, attachmentstore.UploadRequest{
 		ContentHash: hash,
 		Name:        title,
 		Size:        int64(len(buf)),
@@ -150,7 +150,7 @@ func (x *artifactExtractor) persist(sessionID, runID, toolCallID, title, path, m
 		return
 	}
 	resp, err := x.artifact.Register(ctx, dtoartifact.RegisterReq{
-		FileID:     detail.FileUploadID,
+		FileID:     detail.ID,
 		SessionID:  sessionID,
 		RunID:      runID,
 		ToolCallID: toolCallID,

@@ -7,12 +7,12 @@ package dtoattachment
 // AttachmentResp 一条附件的元数据（`POST/GET /attachments` 的响应体）。
 //
 // 字段与 `model.AttachmentEntity` 对齐但**不含 session_id**：session_id 归属由会话详情读面给出——
-// 对外只暴露平台附件 id，外加 file_id（= core_file_upload.id，前端预览/下载走签名通路要用它）。
+// 对外只暴露平台附件 id，外加 file_id（= core_file.id，前端预览/下载走签名通路要用它）。
 // **不含 path / 字节**：预览走签名通路（设计 §5.4）。
 type AttachmentResp struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// FileID 附件字节的 filestore 句柄（= core_file_upload.id）；前端凭它换 presign-url。
+	// FileID 附件字节的 filestore 句柄（= core_file.id）；前端凭它换 presign-url。
 	FileID    string `json:"file_id"`
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`

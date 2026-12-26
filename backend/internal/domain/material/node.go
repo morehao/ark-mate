@@ -21,7 +21,7 @@ const (
 	KindTable NodeKind = "table"
 	// KindLink 网页剪藏（Body + SourceURL）。
 	KindLink NodeKind = "link"
-	// KindDrive 网盘文件（DriveUploadID 指向附件链路的 core_file_upload.id）。
+	// KindDrive 网盘文件（DriveUploadID 指向附件链路的 core_file.id）。
 	KindDrive NodeKind = "drive"
 	// KindPage HTML 页面（Body 承载 HTML）。
 	KindPage NodeKind = "page"

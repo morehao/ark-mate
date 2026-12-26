@@ -47,7 +47,7 @@ type NodeDetailResp struct {
 	Schema string `json:"schema,omitempty"`
 	// Rows 仅 table 种类：行数据 JSON 数组原样透出。
 	Rows string `json:"rows,omitempty"`
-	// FileID 仅 drive 种类：附件链路的 core_file_upload.id（前端预览/下载走签名通路要用它）。
+	// FileID 仅 drive 种类：附件链路的 core_file.id（前端预览/下载走签名通路要用它）。
 	FileID    string `json:"file_id,omitempty"`
 	SourceURL string `json:"source_url,omitempty"`
 	SizeBytes int64  `json:"size_bytes"`
@@ -69,7 +69,7 @@ type CreateNodeReq struct {
 	Body      string `json:"body"`       // doc/page/link
 	Schema    string `json:"schema"`     // table: 字段定义 JSON
 	SourceURL string `json:"source_url"` // link
-	// FileID 仅 drive 种类：`POST /files` 返回的 file_id（= core_file_upload.id）。
+	// FileID 仅 drive 种类：`POST /files` 返回的 file_id（= core_file.id）。
 	FileID string `json:"file_id"`
 	// SpaceID 可选；本期只支持默认个人空间，非默认值 → 40501 space_not_supported。
 	SpaceID string `json:"space_id"`

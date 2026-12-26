@@ -35,11 +35,11 @@ func errAttachmentsUnsupported() error {
 	return code.Errorf(code.NotSupported, "attachments 需要 sqlite 持久层（memory 模式不支持附件）")
 }
 
-func (a attachmentBlobAdapter) UploadAndRecord(ctx context.Context, req svcattachment.BlobUploadRequest) (svcattachment.BlobDetail, error) {
+func (a attachmentBlobAdapter) Upload(ctx context.Context, req svcattachment.BlobUploadRequest) (svcattachment.BlobDetail, error) {
 	if a.st == nil {
 		return svcattachment.BlobDetail{}, errAttachmentsUnsupported()
 	}
-	detail, err := a.st.UploadAndRecord(ctx, attachmentstore.UploadAndRecordRequest{
+	detail, err := a.st.Upload(ctx, attachmentstore.UploadRequest{
 		ContentHash: req.ContentHash,
 		Name:        req.Name,
 		Size:        req.Size,
@@ -51,10 +51,10 @@ func (a attachmentBlobAdapter) UploadAndRecord(ctx context.Context, req svcattac
 		return svcattachment.BlobDetail{}, err
 	}
 	return svcattachment.BlobDetail{
-		FileUploadID: detail.FileUploadID,
-		ContentHash:  detail.ContentHash,
-		Size:         detail.Size,
-		MimeType:     detail.MimeType,
+		FileID:      detail.ID,
+		ContentHash: detail.ContentHash,
+		Size:        detail.Size,
+		MimeType:    detail.MimeType,
 	}, nil
 }
 
@@ -67,35 +67,35 @@ func (a attachmentBlobAdapter) Open(ctx context.Context, uploadID string) (io.Re
 		return nil, svcattachment.BlobDetail{}, err
 	}
 	return rc, svcattachment.BlobDetail{
-		FileUploadID: detail.FileUploadID,
-		ContentHash:  detail.ContentHash,
-		Size:         detail.Size,
-		MimeType:     detail.MimeType,
+		FileID:      detail.ID,
+		ContentHash: detail.ContentHash,
+		Size:        detail.Size,
+		MimeType:    detail.MimeType,
 	}, nil
 }
 
-func (a attachmentBlobAdapter) GetFile(ctx context.Context, uploadID string) (svcattachment.BlobDetail, error) {
+func (a attachmentBlobAdapter) Get(ctx context.Context, uploadID string) (svcattachment.BlobDetail, error) {
 	if a.st == nil {
 		return svcattachment.BlobDetail{}, errAttachmentsUnsupported()
 	}
-	detail, err := a.st.GetFile(ctx, uploadID)
+	detail, err := a.st.Get(ctx, uploadID)
 	if err != nil {
 		return svcattachment.BlobDetail{}, err
 	}
 	return svcattachment.BlobDetail{
-		FileUploadID: detail.FileUploadID,
-		ContentHash:  detail.ContentHash,
-		Size:         detail.Size,
-		MimeType:     detail.MimeType,
-		Name:         detail.Name,
+		FileID:      detail.ID,
+		ContentHash: detail.ContentHash,
+		Size:        detail.Size,
+		MimeType:    detail.MimeType,
+		Name:        detail.Name,
 	}, nil
 }
 
-func (a attachmentBlobAdapter) DeleteFile(ctx context.Context, uploadID string) error {
+func (a attachmentBlobAdapter) Delete(ctx context.Context, uploadID string) error {
 	if a.st == nil {
 		return errAttachmentsUnsupported()
 	}
-	return a.st.DeleteFile(ctx, uploadID)
+	return a.st.Delete(ctx, uploadID)
 }
 
 // ReadPath 返回 blob 的本地只读绝对路径（office 转 PDF 需要给外部进程传文件路径）。

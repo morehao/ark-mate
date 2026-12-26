@@ -12,8 +12,8 @@ import (
 // 本文件是 `attachments` 表**唯一的写入面**：Insert（新行）、Link（挂到会话/轮次）、
 // MarkOrphan（清扫）。别处不得直接写 `attachments`（守卫 G2 钉住「只有一处 Insert 调用方」）。
 //
-// 「附件行 ↔ filestore upload 行」的一致性由调用方（svcattachment）保证：先 `filestore.UploadAndRecord`
-// 拿到 upload_id，再 `Insert`；删先删行再 `filestore.DeleteFile`。doctor 的 missing/unreadable 兜坏数据。
+// 「附件行 ↔ filestore 逻辑文件行」的一致性由调用方（svcattachment）保证：先 `filestore.Upload`
+// 拿到 File.ID，再 `Insert`；删先删行再 `filestore.Delete`。doctor 的 missing/unreadable 兜坏数据。
 
 // InsertAttachment 插入一条附件行（唯一写入点之一）。
 //

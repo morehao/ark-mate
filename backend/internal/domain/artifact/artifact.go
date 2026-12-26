@@ -3,7 +3,7 @@
 // `persistence/model`、不 import 任何 `svc*`）——这一层只表达「一条产物记录长什么样、什么写法不合法」。
 //
 // 产物溯源设计 .dsh/docs/specs/2026-11-03-artifact-provenance-design.md §4：产物的**字节**复用 golib
-// filestore（file 类用 upload_id 指向 core_file_upload）；本域只管「种类 ↔ 载体列」的一致性判决。
+// filestore（file 类用 upload_id 指向 core_file）；本域只管「种类 ↔ 载体列」的一致性判决。
 package artifact
 
 import "errors"

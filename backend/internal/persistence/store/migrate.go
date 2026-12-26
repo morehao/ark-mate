@@ -824,6 +824,11 @@ var schemaMigrations = []migration{
 	// v44 本体在 migrate_v44.go（控制面认证数据模型：control_tenants/users/identity_audits/logout_jtis
 	// 四表——ark-iam RP 接入的映射/平台属性/审计/jti 去重；身份真源仍是 ark-iam，理由写在该文件头）。
 	migrationV44,
+
+	// v45 本体在 migrate_v45.go（golib filestore v1.43.5 的破坏性表改名：core_file→core_file_blob、
+	// core_file_upload→core_file、file_id→blob_id、upload_id→multipart_upload_id、索引改名——
+	// filestore.Migrate 只建新表不转旧表，理由写在该文件头）。
+	migrationV45,
 }
 
 // latestSchemaVersion 当前支持的最新 schema 版本。

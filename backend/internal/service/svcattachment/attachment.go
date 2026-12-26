@@ -33,11 +33,11 @@ type AttachmentStore interface {
 
 // BlobStore 附件字节存储的**窄端口**（实现在 internal/infra/attachmentstore，内部持 golib filestore）。
 type BlobStore interface {
-	UploadAndRecord(ctx context.Context, req BlobUploadRequest) (BlobDetail, error)
+	Upload(ctx context.Context, req BlobUploadRequest) (BlobDetail, error)
 	Open(ctx context.Context, uploadID string) (io.ReadCloser, BlobDetail, error)
-	// GetFile 按 upload_id 取元数据（供 Register 从已落字节建索引，不重读字节）。
-	GetFile(ctx context.Context, uploadID string) (BlobDetail, error)
-	DeleteFile(ctx context.Context, uploadID string) error
+	// Get 按 file_id 取元数据（供 Register 从已落字节建索引，不重读字节）。
+	Get(ctx context.Context, fileID string) (BlobDetail, error)
+	Delete(ctx context.Context, fileID string) error
 	// ReadPath 返回某 upload blob 在本地磁盘上的只读绝对路径（office 转 PDF 等需要给外部进程
 	// 传文件路径的场景用）。远程底座不可用时由实现返回错误。
 	ReadPath(ctx context.Context, uploadID string) (string, error)
@@ -66,10 +66,10 @@ type BlobUploadRequest struct {
 
 // BlobDetail 字节写入/回流的元数据（只取本域需要的字段）。
 type BlobDetail struct {
-	FileUploadID string // = core_file_upload.id（attachments.upload_id 指向它）
-	ContentHash  string
-	Size         int64
-	MimeType     string
+	FileID      string // = core_file.id（attachments.upload_id 指向它）
+	ContentHash string
+	Size        int64
+	MimeType    string
 	// Name 上传时的原始文件名（Register 用它兜底展示名）。
 	Name string
 }
@@ -95,7 +95,7 @@ type AttachmentSvc interface {
 	Delete(ctx context.Context, id string) (*dtoattachment.AttachmentDeleteResp, error)
 	// Get 回读元数据。
 	Get(ctx context.Context, id string) (*dtoattachment.AttachmentResp, error)
-	// ConvertToPDF 把某 file_id（= core_file_upload.id）的 Office 文档在服务端转成 PDF 字节。
+	// ConvertToPDF 把某 file_id（= core_file.id）的 Office 文档在服务端转成 PDF 字节。
 	//
 	// 供前端预览复用现有 PdfRenderer：docx/pptx 是 ZIP 二进制，前端直接按文本渲染会乱码。
 	// 转换器不可用（随包 payload 缺失）→ 明确降级码（office_preview_unsupported）；转换失败 →
@@ -167,7 +167,7 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 	contentHash := hex.EncodeToString(sum[:])
 
 	// 6) 落字节（filestore 边写边校验哈希、按内容去重）。
-	detail, err := s.blobs.UploadAndRecord(ctx, BlobUploadRequest{
+	detail, err := s.blobs.Upload(ctx, BlobUploadRequest{
 		ContentHash: contentHash,
 		Name:        name,
 		Size:        int64(len(data)),
@@ -180,7 +180,7 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 	// 7) 落一条 pending 业务索引行。
 	entity := model.AttachmentEntity{
 		ID:        objid.New(objid.Attachment),
-		UploadID:  detail.FileUploadID,
+		UploadID:  detail.FileID,
 		SessionID: "",
 		Name:      name,
 		MimeType:  probedMime,
@@ -192,7 +192,7 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 	}
 	if err := s.st.InsertAttachment(ctx, entity); err != nil {
 		// 行落不了 → 回滚已写字节（尽力；删记录，blob 是否真删由 filestore 去重决定）。
-		_ = s.blobs.DeleteFile(ctx, detail.FileUploadID)
+		_ = s.blobs.Delete(ctx, detail.FileID)
 		return nil, code.Errorf(code.Internal, "登记附件失败: %v", err)
 	}
 	return toResp(entity), nil
@@ -207,7 +207,7 @@ func (s *attachmentSvc) Register(ctx context.Context, fileID, declaredName strin
 	if strings.TrimSpace(fileID) == "" {
 		return nil, code.Errorf(code.InvalidParam, "参数错误: file_id 不能为空")
 	}
-	detail, err := s.blobs.GetFile(ctx, fileID)
+	detail, err := s.blobs.Get(ctx, fileID)
 	if err != nil {
 		return nil, code.Errorf(code.NotFound, "attachment_not_found: 文件 %s 不存在或不可读: %v", fileID, err)
 	}
@@ -237,7 +237,7 @@ func (s *attachmentSvc) Register(ctx context.Context, fileID, declaredName strin
 	}
 	entity := model.AttachmentEntity{
 		ID:        objid.New(objid.Attachment),
-		UploadID:  detail.FileUploadID,
+		UploadID:  detail.FileID,
 		SessionID: "",
 		Name:      name,
 		MimeType:  probedMime,
@@ -265,9 +265,9 @@ func (s *attachmentSvc) Delete(ctx context.Context, id string) (*dtoattachment.A
 	if entity.State == model.AttachmentStateLinked {
 		return nil, code.Errorf(code.Conflict, "attachment_linked: 已挂到某一轮的附件不可撤")
 	}
-	// 先删字节（记录），再删业务行；DeleteFile 对"记录已不在"幂等——这里 best-effort 忽略错误，
+	// 先删字节（记录），再删业务行；Delete 对"记录已不在"幂等——这里 best-effort 忽略错误，
 	// 行删掉后即使 blob 残留也由孤儿清扫/下一轮同内容上传重建兜住。
-	_ = s.blobs.DeleteFile(ctx, entity.UploadID)
+	_ = s.blobs.Delete(ctx, entity.UploadID)
 	if err := s.st.DeleteAttachmentRow(ctx, id); err != nil {
 		return nil, code.Errorf(code.Internal, "删除附件失败: %v", err)
 	}
@@ -297,7 +297,7 @@ func (s *attachmentSvc) ConvertToPDF(ctx context.Context, fileID, name string) (
 	if s.converter == nil || !s.converter.Available() {
 		return nil, errOfficePreviewUnsupported()
 	}
-	detail, err := s.blobs.GetFile(ctx, fileID)
+	detail, err := s.blobs.Get(ctx, fileID)
 	if err != nil {
 		return nil, code.Errorf(code.NotFound, "attachment_not_found: 文件 %s 不存在或不可读: %v", fileID, err)
 	}
