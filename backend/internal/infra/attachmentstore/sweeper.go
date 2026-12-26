@@ -20,7 +20,7 @@ type RowPort interface {
 // → 置 orphan + 删 blob（记录级）+ WARN 台账。被别的附件引用的同内容 blob 由 filestore 去重规则保留。
 type Sweeper struct {
 	rows    RowPort
-	blobs   *Store // 删字节（DeleteFile）；nil = 只置状态不删（理论上不出现）
+	blobs   *Store // 删字节（Delete）；nil = 只置状态不删（理论上不出现）
 	ttl     time.Duration
 	every   time.Duration
 	started bool
@@ -74,8 +74,8 @@ func (s *Sweeper) sweepOnce(ctx context.Context) {
 			continue
 		}
 		if s.blobs != nil {
-			if derr := s.blobs.DeleteFile(ctx, r.UploadID); derr != nil {
-				// 记录删了、对象删失败：可重建（下次同内容上传覆盖/运维按 core_file 比对清）。
+			if derr := s.blobs.Delete(ctx, r.UploadID); derr != nil {
+				// 记录删了、对象删失败：可重建（下次同内容上传覆盖/运维按 core_file_blob 比对清）。
 				glog.Warnw(ctx, "附件孤儿清扫：删字节失败（已置 orphan）", "attachment", r.ID, "upload", r.UploadID, "err", derr)
 				continue
 			}

@@ -108,7 +108,7 @@ type Deps struct {
 	// （产物溯源 P0′：收字节收口，见设计 §3.4）。nil = 不挂（memory 模式无持久层）。
 	//
 	// 与 attachmentstore.Store.FileStore() 是**同一个实例**：上传、去重、附件索引共用一套字节底座。
-	FileStore *filestore.FileStore
+	FileStore *filestore.Store
 
 	// Authenticator 是控制面认证验签器（决策 v38：ark-iam RP）。nil = 未启用认证（桌面本地态降级 /
 	// 测试夹具），此时 `/control/*` 与受保护面**不挂**鉴权中间件（仅回环自用的旧行为）。非 nil 时

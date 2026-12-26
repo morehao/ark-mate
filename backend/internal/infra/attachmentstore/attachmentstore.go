@@ -2,8 +2,8 @@
 // 收在一个端口后面，实现 `domain/attachment` 的解析端口，供装配根注给用例。
 //
 // 为什么单独成包（而不是让 svc/sessionruntime 直接用 filestore）：
-//   - **字节落盘去重复用 golib**（设计 §3.1）：`UploadAndRecord` 边写边算 SHA-256 并按哈希去重、
-//     `Open(id)` 回流、`DeleteFile(id)` 删记录且按去重规则回收 blob——这些都不该平台自己造；
+//   - **字节落盘去重复用 golib**（设计 §3.1）：`Upload` 边写边算 SHA-256 并按哈希去重、
+//     `Open(id)` 回流、`Delete(id)` 删记录且按去重规则回收 blob——这些都不该平台自己造；
 //   - **平台语义不外泄**：会话归属 / kind / state / 生命周期在 `attachments` 表（`persistence/store`），
 //     本包只管「字节这一层的读写」，不碰业务状态机；
 //   - 本地驱动 `BaseDir=<MATE_HOME>/attachments`：文件只落平台自己的数据目录，**绝不写用户工作区**（§5.3.2）。
@@ -26,18 +26,18 @@ import (
 // bucket 固定桶名（local 驱动下就是 BaseDir 下的一个子目录段）。
 const bucket = "ark-mate"
 
-// Store 是附件字节存储的薄适配层，内部持一个 *filestore.FileStore。
+// Store 是附件字节存储的薄适配层，内部持一个 *filestore.Store。
 type Store struct {
-	fs      *filestore.FileStore
+	fs      *filestore.Store
 	baseDir string
 }
 
 // FileStore 暴露底层的 golib filestore，供装配根把**唯一的上传 HTTP 面**（`ginupload.Register`）
 // 挂到 `/files` 上（产物溯源 P0′：全局收字节收口，见设计 §3.4）。
 //
-// 只读访问器：不改变本包对字节的唯一写路径（`UploadAndRecord` 等），只是把同一个 FileStore
+// 只读访问器：不改变本包对字节的唯一写路径（`Upload` 等），只是把同一个 filestore.Store
 // 实例交给 ginupload 注册路由——两处共用同一实例，因此去重表、上限、驱动配置天然一致。
-func (s *Store) FileStore() *filestore.FileStore { return s.fs }
+func (s *Store) FileStore() *filestore.Store { return s.fs }
 
 // Options 构造参数。
 type Options struct {
@@ -85,18 +85,22 @@ func New(db *gorm.DB, opts Options) (*Store, error) {
 	return &Store{fs: fs, baseDir: filepath.Clean(opts.BaseDir)}, nil
 }
 
-// Migrate 建/补齐 `core_file`、`core_file_upload` 两表（幂等）。启动期在自管迁移之后调一次。
+// Migrate 建/补齐 `core_file`、`core_file_blob` 两表（幂等）。启动期在自管迁移之后调一次。
 //
 // 这是本仓「不用 gorm AutoMigrate」纪律的**唯一**例外（且只对 core_file* 两张 golib 组件表），
 // 事实源在 golib；已登记进 docs/agents/build-and-runtime.md。
+//
+// golib v1.43.5 的 filestore 把物理内容拆到 `core_file_blob`、逻辑文件留在 `core_file`：
+// Migrate 只建新表，不转换旧表——旧库的表改名由自管迁移 v45（migrate_v45.go）一次性完成，
+// 必须在本函数之前跑。
 func Migrate(db *gorm.DB) error {
 	return filestore.Migrate(db)
 }
 
-// UploadAndRecordRequest 是「把一段字节写入存储并留一条上传记录」的入参。
+// UploadRequest 是「把一段字节写入存储并留一条上传记录」的入参。
 //
 // ContentHash 若形如 64 位十六进制，filestore 会校验它与实测一致（防污染去重表）。
-type UploadAndRecordRequest struct {
+type UploadRequest struct {
 	ContentHash string
 	Name        string
 	Size        int64
@@ -106,9 +110,9 @@ type UploadAndRecordRequest struct {
 	Scene string
 }
 
-// UploadAndRecord 写入字节并留一条上传记录，返回 filestore 的 FileDetail（含 FileUploadID / ContentHash / Size）。
-func (s *Store) UploadAndRecord(ctx context.Context, req UploadAndRecordRequest) (*filestore.FileDetail, error) {
-	return s.fs.UploadAndRecord(ctx, filestore.UploadAndRecordRequest{
+// Upload 写入字节并留一条上传记录，返回 filestore 的 File（含 ID / ContentHash / Size）。
+func (s *Store) Upload(ctx context.Context, req UploadRequest) (*filestore.File, error) {
+	return s.fs.Upload(ctx, filestore.UploadRequest{
 		ContentHash: req.ContentHash,
 		Name:        req.Name,
 		Size:        req.Size,
@@ -118,19 +122,19 @@ func (s *Store) UploadAndRecord(ctx context.Context, req UploadAndRecordRequest)
 	})
 }
 
-// Open 按 filestore upload id（= attachments.upload_id）回流字节流与元数据。
-func (s *Store) Open(ctx context.Context, uploadID string) (io.ReadCloser, *filestore.FileDetail, error) {
+// Open 按 filestore file id（= attachments.upload_id）回流字节流与元数据。
+func (s *Store) Open(ctx context.Context, uploadID string) (io.ReadCloser, *filestore.File, error) {
 	return s.fs.Open(ctx, uploadID)
 }
 
-// GetFile 按 upload id 取元数据（doctor 体检 / 反查用）。
-func (s *Store) GetFile(ctx context.Context, uploadID string) (*filestore.FileDetail, error) {
-	return s.fs.GetFile(ctx, uploadID)
+// Get 按 file id 取元数据（doctor 体检 / 反查用）。
+func (s *Store) Get(ctx context.Context, uploadID string) (*filestore.File, error) {
+	return s.fs.Get(ctx, uploadID)
 }
 
-// DeleteFile 删一条上传记录（物理 blob 是否真删由 filestore 内容去重规则决定）。
-func (s *Store) DeleteFile(ctx context.Context, uploadID string) error {
-	return s.fs.DeleteFile(ctx, uploadID)
+// Delete 删一条上传记录（物理 blob 是否真删由 filestore 引用计数决定）。
+func (s *Store) Delete(ctx context.Context, uploadID string) error {
+	return s.fs.Delete(ctx, uploadID)
 }
 
 // ReadPath 返回某 upload 的 blob 在本地磁盘上的**绝对只读路径**（文档/大图 handle 用）。
@@ -141,7 +145,7 @@ func (s *Store) DeleteFile(ctx context.Context, uploadID string) error {
 // 验收会当场红（而不是静默给出错路径）。
 // 注意：本方法只服务本地驱动；远程底座（未来云端）不走这条路（设计 §5.3.4）。
 func (s *Store) ReadPath(ctx context.Context, uploadID string) (string, error) {
-	detail, err := s.fs.GetFile(ctx, uploadID)
+	detail, err := s.fs.Get(ctx, uploadID)
 	if err != nil {
 		return "", err
 	}
@@ -166,7 +170,7 @@ func splitLocalStorageURI(storageURI string) (bucket, key string, err error) {
 
 // BlobStat 描述一条 upload 在磁盘上的可达性（doctor 只读体检用）。
 type BlobStat struct {
-	// UploadRowFound core_file_upload 里有没有这个 upload_id 的行。
+	// UploadRowFound core_file 里有没有这个 id 的行。
 	UploadRowFound bool
 	// StorageURI 该 upload 指向的物理文件 URI（UploadRowFound 时有效）。
 	StorageURI string
@@ -176,7 +180,7 @@ type BlobStat struct {
 	Error error
 }
 
-// InspectBlob 只读地检查一条 upload 在磁盘上的可达性：查 core_file_upload / core_file（只 SELECT）
+// InspectBlob 只读地检查一条 upload 在磁盘上的可达性：查 core_file / core_file_blob（只 SELECT）
 // + os.Stat blob。**不建表、不写盘、不构造驱动**——doctor 以 mode=ro 打开库时也必须能跑。
 //
 // baseDir = `<MATE_HOME>/attachments`（与运行期 New 一致），用于把 StorageURI 翻成磁盘路径。
@@ -186,17 +190,17 @@ func InspectBlob(ctx context.Context, db *gorm.DB, baseDir, uploadID string) Blo
 		out.Error = fmt.Errorf("attachmentstore.InspectBlob: db is nil")
 		return out
 	}
-	// core_file_upload.file_id → core_file.storage_uri。
+	// core_file.blob_id → core_file_blob.storage_uri。
 	var row struct {
-		FileID string
+		BlobID string
 	}
 	res := db.WithContext(ctx).Raw(
-		`SELECT file_id FROM core_file_upload WHERE id = ?`, uploadID).Scan(&row)
+		`SELECT blob_id FROM core_file WHERE id = ?`, uploadID).Scan(&row)
 	if res.Error != nil {
 		out.Error = res.Error
 		return out
 	}
-	if row.FileID == "" {
+	if row.BlobID == "" {
 		return out // UploadRowFound=false：附件行悬挂（missing）
 	}
 	out.UploadRowFound = true
@@ -205,7 +209,7 @@ func InspectBlob(ctx context.Context, db *gorm.DB, baseDir, uploadID string) Blo
 		StorageURI string
 	}
 	res = db.WithContext(ctx).Raw(
-		`SELECT storage_uri FROM core_file WHERE id = ?`, row.FileID).Scan(&file)
+		`SELECT storage_uri FROM core_file_blob WHERE id = ?`, row.BlobID).Scan(&file)
 	if res.Error != nil {
 		out.Error = res.Error
 		return out

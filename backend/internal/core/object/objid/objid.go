@@ -68,7 +68,7 @@ const (
 	// `library_tables` 用复合主键或 1:1 外键，不单独铸号。
 	LibraryNode = "libnd_"
 	// Artifact 产物（`artifacts.id`，v34）。它是**产物登记行**的身份（溯源：哪次会话/哪轮/哪个工具
-	// 调用产出的），不是字节的身份——file 类产物的字节仍走 filestore（`upload_id` 指向 core_file_upload）。
+	// 调用产出的），不是字节的身份——file 类产物的字节仍走 filestore（`upload_id` 指向 core_file）。
 	Artifact = "art_"
 	// Call 一次模型调用流水（`llm_calls.id`，内部模型网关）。它是**调用流水**的身份，与会话/轮次
 	// 无关（旁路调用的 session_id/run_id 为空）——故单独一个前缀，不复用 run_/evt_。

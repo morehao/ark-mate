@@ -6,7 +6,7 @@ import "time"
 const (
 	// TableNameLibraryNode 资料库目录树主表（v33）。
 	//
-	// 分工（设计 §3）：字节落盘 / 内容寻址去重 / `core_file`、`core_file_upload` 两表归 golib
+	// 分工（设计 §3）：字节落盘 / 内容寻址去重 / `core_file`、`core_file_blob` 两表归 golib
 	// `filestore`，附件行归 `attachments`（v32）；本表只承载**目录树语义**——归属空间、父子关系、
 	// 节点种类（node_kind）、载体定位（body / table_id / drive_upload_id）、原始 url。
 	TableNameLibraryNode = "library_nodes"
@@ -25,7 +25,7 @@ const (
 	LibraryNodeKindTable = "table"
 	// LibraryNodeKindLink 网页剪藏（body 存快照 md，source_url 存原地址）。
 	LibraryNodeKindLink = "link"
-	// LibraryNodeKindDrive 网盘文件（drive_upload_id → core_file_upload.id，字节在 filestore）。
+	// LibraryNodeKindDrive 网盘文件（drive_upload_id → core_file.id，字节在 filestore）。
 	LibraryNodeKindDrive = "drive"
 	// LibraryNodeKindPage HTML 页面（body 存 HTML）。
 	LibraryNodeKindPage = "page"
@@ -65,7 +65,7 @@ type LibraryNodeEntity struct {
 	Body string `gorm:"column:body;not null;default:''"`
 	// TableID table 种类 → library_tables.node_id（其它种类为空）。
 	TableID string `gorm:"column:table_id;not null;default:''"`
-	// DriveUploadID drive 种类 → core_file_upload.id（其它种类为空）。
+	// DriveUploadID drive 种类 → core_file.id（其它种类为空）。
 	DriveUploadID string `gorm:"column:drive_upload_id;not null;default:''"`
 	// SourceURL link 种类的原始 url（其它种类为空）。
 	SourceURL string `gorm:"column:source_url;not null;default:''"`

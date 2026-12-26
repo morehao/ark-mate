@@ -155,7 +155,7 @@ type artifactFileMeta struct {
 }
 
 func (m artifactFileMeta) GetFileMeta(ctx context.Context, fileID string) (string, int64, string, error) {
-	detail, err := m.blobs.GetFile(ctx, fileID)
+	detail, err := m.blobs.Get(ctx, fileID)
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -228,15 +228,15 @@ type assemblyBlobStore struct {
 	st *attachmentstore.Store
 }
 
-func (a assemblyBlobStore) UploadAndRecord(ctx context.Context, req svcattachment.BlobUploadRequest) (svcattachment.BlobDetail, error) {
-	detail, err := a.st.UploadAndRecord(ctx, attachmentstore.UploadAndRecordRequest{
+func (a assemblyBlobStore) Upload(ctx context.Context, req svcattachment.BlobUploadRequest) (svcattachment.BlobDetail, error) {
+	detail, err := a.st.Upload(ctx, attachmentstore.UploadRequest{
 		ContentHash: req.ContentHash, Name: req.Name, Size: req.Size,
 		MimeType: req.MimeType, Reader: req.Reader, Scene: req.Scene,
 	})
 	if err != nil {
 		return svcattachment.BlobDetail{}, err
 	}
-	return svcattachment.BlobDetail{FileUploadID: detail.FileUploadID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType}, nil
+	return svcattachment.BlobDetail{FileID: detail.ID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType}, nil
 }
 
 func (a assemblyBlobStore) Open(ctx context.Context, uploadID string) (io.ReadCloser, svcattachment.BlobDetail, error) {
@@ -244,19 +244,19 @@ func (a assemblyBlobStore) Open(ctx context.Context, uploadID string) (io.ReadCl
 	if err != nil {
 		return nil, svcattachment.BlobDetail{}, err
 	}
-	return rc, svcattachment.BlobDetail{FileUploadID: detail.FileUploadID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType}, nil
+	return rc, svcattachment.BlobDetail{FileID: detail.ID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType}, nil
 }
 
-func (a assemblyBlobStore) GetFile(ctx context.Context, uploadID string) (svcattachment.BlobDetail, error) {
-	detail, err := a.st.GetFile(ctx, uploadID)
+func (a assemblyBlobStore) Get(ctx context.Context, uploadID string) (svcattachment.BlobDetail, error) {
+	detail, err := a.st.Get(ctx, uploadID)
 	if err != nil {
 		return svcattachment.BlobDetail{}, err
 	}
-	return svcattachment.BlobDetail{FileUploadID: detail.FileUploadID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType, Name: detail.Name}, nil
+	return svcattachment.BlobDetail{FileID: detail.ID, ContentHash: detail.ContentHash, Size: detail.Size, MimeType: detail.MimeType, Name: detail.Name}, nil
 }
 
-func (a assemblyBlobStore) DeleteFile(ctx context.Context, uploadID string) error {
-	return a.st.DeleteFile(ctx, uploadID)
+func (a assemblyBlobStore) Delete(ctx context.Context, uploadID string) error {
+	return a.st.Delete(ctx, uploadID)
 }
 
 // ReadPath 返回 blob 的本地只读绝对路径（office 转 PDF 需要给外部进程传文件路径）。
