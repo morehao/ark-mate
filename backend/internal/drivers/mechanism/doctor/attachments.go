@@ -13,8 +13,12 @@ import (
 // 分工：本文件只**采集只读事实**，`internal/bootstrap/maintenance` 只负责翻成三档结论。
 //
 // 判据（设计 §3.5）：`attachments` 有行，但
-//   - `core_file` 里找不到对应行（或指向的 `core_file_blob` 缺失）→ `missing`（悬挂）；
-//   - upload 行在、但磁盘 blob 文件不在 → `unreadable`（可重建性被破坏）。
+//   - `core_file` 里找不到有效对应行（行不存在、已软删，或指向的 `core_file_blob` 缺失）→ `missing`（悬挂）；
+//   - File 行在、但磁盘 blob 文件不在 → `unreadable`（可重建性被破坏）。
+//
+// v1.43.7 起 filestore.Delete 只软删 File、不回收物理 blob：`orphan` 附件天然对应一条已软删
+// File（blob 仍保留）。故 `orphan` 行只计状态、不参与 missing/unreadable 判定；pending/linked
+// 仍要求 File 未软删且对象可读。
 //
 // 只读：不建表、不写盘、不构造 writable 驱动（doctor 以 mode=ro 打开库）。因此这里用
 // `attachmentstore.InspectBlob` 直接 SELECT core_file* + os.Stat blob，而不 New 一个 FileStore
@@ -28,9 +32,9 @@ type AttachmentDoctorFacts struct {
 	Pending int64 `json:"pending"`
 	Linked  int64 `json:"linked"`
 	Orphan  int64 `json:"orphan"`
-	// Missing `core_file` 行找不到（或 core_file_blob 缺失）的附件数。
+	// Missing `core_file` 行找不到（或已软删、或 core_file_blob 缺失）的附件数（不含 orphan 行）。
 	Missing int64 `json:"missing"`
-	// Unreadable upload 行在、磁盘 blob 缺失的附件数。
+	// Unreadable File 行在、磁盘 blob 缺失的附件数（不含 orphan 行）。
 	Unreadable int64 `json:"unreadable"`
 	// Note 采集不到事实时的说明（库不可读等）；非空即"无法校验"。
 	Note string `json:"note,omitempty"`
@@ -59,6 +63,11 @@ func CollectAttachmentDoctorFacts(ctx context.Context, st *store.Store, baseDir 
 			f.Linked++
 		case "orphan":
 			f.Orphan++
+		}
+		if a.State == "orphan" {
+			// orphan 是清扫后的正常终态：对应 File 已被 filestore.Delete 软删、blob 保留；
+			// 不把「File 已软删」误报为 missing。
+			continue
 		}
 		blob := attachmentstore.InspectBlob(ctx, st.DB(), baseDir, a.UploadID)
 		if blob.Error != nil {

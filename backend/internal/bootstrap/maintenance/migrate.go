@@ -99,7 +99,7 @@ func Migrate(args []string) {
 			os.Exit(1)
 		}
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "migrate: 打开库 %s: %v\n", cfg.DBPath, err)
 		os.Exit(1)

@@ -16,9 +16,9 @@ export interface PresignResp {
 }
 
 /**
- * 判断一个 file_id 是否是 DSH 原生 id（而不是本仓 mate 的 `core_file_upload.id`）。
+ * 判断一个 file_id 是否是 DSH 原生 id（而不是本仓 mate 的 `core_file.id`）。
  *
- * why：mate 的 file_id = `core_file_upload.id`（golib 里 `StringID.BeforeCreate` 生成的
+ * why：mate 的 file_id = `core_file.id`（golib 里 `StringID.BeforeCreate` 生成的
  * UUID v7，形如 `0190f2c4-7a1b-7c3d-8e9f-0123456789ab`）：varchar(36)、连字符分段、
  * **不含冒号**、也不以 `file_` 之类业务前缀打头。
  *
@@ -31,13 +31,13 @@ export interface PresignResp {
  */
 const DSH_LIKE_FILE_ID = /[:]|^file_/i
 
-/** file_id 是否明显来自其它宿主（DSH），而非 mate 的 `core_file_upload.id`。 */
+/** file_id 是否明显来自其它宿主（DSH），而非 mate 的 `core_file.id`。 */
 export function isDshFileId(fileId: string): boolean {
   return DSH_LIKE_FILE_ID.test(fileId)
 }
 
 /**
- * 校验 file_id 属于 mate 体系（`core_file_upload.id`）。
+ * 校验 file_id 属于 mate 体系（`core_file.id`）。
  *
  * - 非空字符串 → 否则抛「文件 id 为空」；
  * - 明显是 DSH 原生 id（`dsh:` / `dsh-file:` / `file_…` 等）→ 抛跨宿主文案。
@@ -149,7 +149,7 @@ export async function fetchFileUrl(fileId: string): Promise<string> {
  * `HttpError`（code 透传，如 40501 office_preview_unsupported / 40401 attachment_not_found /
  * 50001 office_preview_failed），供上层给出可读提示。
  *
- * @param fileId mate 体系 file_id（= core_file_upload.id）；本函数前置校验。
+ * @param fileId mate 体系 file_id（= core_file.id）；本函数前置校验。
  * @param name   原始文件名（可选）：仅用于服务端推导输出后缀，缺省不影响转换。
  */
 export async function fetchFilePdf(fileId: string, name?: string): Promise<Uint8Array> {

@@ -105,6 +105,8 @@ var v15InPlaceDrops = []migrationDrop{
 	{File: "migrate_v13.go", Table: "models", Reason: "v12 的 models → models_v13（同表就地列化，无数据丢失）"},
 	{File: "migrate_v17.go", Table: "events", Reason: "v16 的 events → events_v17（同表就地重铸身份：行数与 seq 逐行保留，**不清空任何数据**）"},
 	{File: "migrate_v21.go", Table: "events", Reason: "v17 的 events → events_v21（同表就地换义位次：id 与行数逐行保留，seq 分会话重编号，**不清空任何数据**）"},
+	{File: "migrate_v46.go", Table: "core_file", Reason: "v46：golib filestore v1.43.5 两表 → v1.43.7 三表（旧行先按实际 SHA-256 回填/映射进 staging 再 DROP → RENAME；完成 File 保留 id/软删与时间戳，只丢弃旧在途任务）"},
+	{File: "migrate_v46.go", Table: "core_file_blob", Reason: "v46：旧 core_file_blob → 全局去重 staging（逐对象回读实际 SHA-256 分组、主记录保留最早创建；旧 blob 行搬完后 DROP → RENAME，无静默清空）"},
 }
 
 // v19WholeTableDrops 是**整表撤概念**的登记簿（与 v15InPlaceDrops 的「同表就地重写」是两回事）。

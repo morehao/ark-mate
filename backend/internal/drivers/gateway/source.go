@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -202,7 +203,7 @@ func NewSource(ctx context.Context, opts SourceOptions) (*MateSource, error) {
 	if st := opts.Store; st != nil {
 		s.st, s.ownStore = st, false
 	} else if opts.Cfg.ResolvedStoreMode() == config.StoreModeSQLite {
-		st, err := store.Open(opts.Cfg.DBPath)
+		st, err := store.Open(opts.Cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(opts.Cfg.HomeDir, "attachments")))
 		if err != nil {
 			return nil, fmt.Errorf("网关打开持久层 %s: %w", opts.Cfg.DBPath, err)
 		}

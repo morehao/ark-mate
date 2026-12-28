@@ -5,7 +5,7 @@
 // 转成 PDF（@ark-mate/api 的 fetchFilePdf → POST /files/:id/convert-pdf），再**复用现有 PdfRenderer**
 // 渲染（不自己写 PDF 渲染——pdfjs 的加载 / worker / 缩放都在 PdfRenderer 里收口）。
 //
-// 数据来源：本组件需要 **fileId**（= core_file_upload.id，convert-pdf 端点的入参）。
+// 数据来源：本组件需要 **fileId**（= core_file.id，convert-pdf 端点的入参）。
 //   · 首选：PreviewBodyProps 上的可选 `fileId`（由 PreviewProvider 用 open.file.file_id 注入）。
 //   · 兜底：若某入口只在 content 里给了 { url }（签名的 /objects 链接），URL 里是**存储 key**
 //     而非 upload id，**无法**可靠还原 fileId —— 此时落明确的失败态，提示需要 fileId，
@@ -29,7 +29,7 @@ import PdfRenderer from './PdfRenderer'
  * PreviewBodyProps 上落地，交叉类型自动收窄为其子集，无需再改。
  */
 type OfficeRendererProps = PreviewBodyProps & {
-  /** mate 体系 file_id（= core_file_upload.id）——convert-pdf 的入参。 */
+  /** mate 体系 file_id（= core_file.id）——convert-pdf 的入参。 */
   fileId?: string
 }
 
@@ -70,7 +70,7 @@ export default function OfficeRenderer({ content, fileName, fileId }: OfficeRend
       setPdf(null)
       setError(
         content && typeof content === 'object' && 'url' in content
-          ? '无法预览 Office 文档：缺少 fileId（预览入口需把 core_file_upload.id 作为 fileId 传入，仅凭签名 URL 无法转 PDF）'
+          ? '无法预览 Office 文档：缺少 fileId（预览入口需把 core_file.id 作为 fileId 传入，仅凭签名 URL 无法转 PDF）'
           : '无法预览 Office 文档：缺少 fileId',
       )
       return

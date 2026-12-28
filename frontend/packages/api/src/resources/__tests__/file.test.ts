@@ -17,7 +17,7 @@ import {
   type PresignResp,
 } from '../file'
 
-// 一个形状合法的 mate file_id（= core_file_upload.id，golib 生成的 UUID v7）。
+// 一个形状合法的 mate file_id（= core_file.id，golib 生成的 UUID v7）。
 const MATE_FILE_ID = '0190f2c4-7a1b-7c3d-8e9f-0123456789ab'
 
 // 造一个「axios 风格」的 405 错误对象：resolveRequestTarget / statusOf 只读这几个字段。

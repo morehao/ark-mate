@@ -50,6 +50,11 @@ type Store struct {
 	// path 库文件路径（"" 或 ":memory:" = 进程内临时库）。
 	// 迁移备份与 doctor 的"该恢复哪个文件"都要用它，所以它必须在 Store 上而不只是 Open 的入参。
 	path string
+	// attachmentBaseDir 附件字节存储根目录（`<MATE_HOME>/attachments`）。
+	//
+	// 只有 v46 迁移（golib filestore 两表→三表）回读旧对象计算实际 SHA-256/大小/MIME 时用；
+	// 空值表示按默认布局从库文件同级 `attachments/` 推导。不影响其它持久层读写。
+	attachmentBaseDir string
 	// migrationBackupPath 本次进程启动时那次迁移备份的路径（空 = 本次没迁移过）。
 	migrationBackupPath string
 	// destructiveRebuildNote 本进程真的执行过 v15 的**破坏性重建**时记一句话（否则空）。
@@ -108,16 +113,38 @@ type Store struct {
 	llmCalls *dao.LLMCallDao
 }
 
+// OpenOption 是 Open 的可选项。
+type OpenOption func(*openConfig)
+
+type openConfig struct {
+	attachmentBaseDir string
+}
+
+// WithAttachmentBaseDir 显式指定附件字节根目录（`<MATE_HOME>/attachments`）。
+//
+// MATE_DB / config 可把库文件放到任意路径，此时库文件同级目录未必是 `<MATE_HOME>`；
+// 想把旧 filestore 对象逐字节回读，必须由装配层把真实附件目录交进来（v46 迁移用）。
+func WithAttachmentBaseDir(dir string) OpenOption {
+	return func(c *openConfig) { c.attachmentBaseDir = dir }
+}
+
 // Open 打开（必要时创建）SQLite 库并自动迁移到最新 schema。
 // path 为文件路径；空串或 ":memory:" 表示进程内临时库（测试）。
 // 迁移失败或库版本高于本二进制支持版本时返回错误（拒绝启动，对齐 zacp refuse-start）。
-func Open(path string) (*Store, error) {
+func Open(path string, opts ...OpenOption) (*Store, error) {
 	db, err := dbclient.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	s := New(db)
 	s.path = path
+	cfg := openConfig{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	s.attachmentBaseDir = cfg.attachmentBaseDir
 	if err := s.Migrate(context.Background()); err != nil {
 		_ = s.Close()
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/morehao/ark-mate/internal/core/credential"
@@ -62,7 +63,7 @@ func providerImport(args []string) {
 
 	cfg, _ := config.MustLoad()
 	root := providerRoot(cfg, *dir)
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "provider import: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)
@@ -124,7 +125,7 @@ func providerExport(args []string) {
 		fmt.Fprintln(os.Stderr, "provider export: Agent 目录为空（用 --dir 指定，或设置 MATE_AGENTS）")
 		os.Exit(2)
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "provider export: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)

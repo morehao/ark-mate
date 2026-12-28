@@ -192,9 +192,10 @@ func New(d Deps) *gin.Engine {
 	registerSystem(rest, ctrls.System)
 	registerControl(rest, ctrls.Control, d.Authenticator, d.SLOReceiver)
 
-	// 全局唯一的上传面（产物溯源 P0′）：golib ginupload 一步挂上整套 `/files` 资源
-	// （上传 / 分片 / 详情 / 删除 / presign / serve）。业务模块只建索引、不再各自收字节。
-	// nil（memory 模式无持久层）→ 不挂，上传面整体不可用（与附件面 40501 同源）。
+	// 全局唯一的上传面（产物溯源 P0′）：golib ginupload 一步挂上 `/files` 资源（同步上传 /
+	// 详情 / 删除 / presign-url / redirect / serve）与 `/uploads` 上传任务资源（分片上传 /
+	// 预签名直传：创建 / 详情 / presign-url / parts / complete / 取消）。业务模块只建索引、
+	// 不再各自收字节。nil（memory 模式无持久层）→ 不挂，上传面整体不可用（与附件面 40501 同源）。
 	if d.FileStore != nil {
 		ginupload.Register(rest, d.FileStore)
 	}

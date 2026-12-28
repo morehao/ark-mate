@@ -6,8 +6,8 @@ import "time"
 const (
 	// TableNameAttachment 平台附件业务索引（指向 golib filestore 的 upload 行）。
 	//
-	// 分工（附件链路设计 §3.1）：字节落盘 / 内容寻址去重 / `core_file`、`core_file_blob`
-	// 两表归 golib `filestore`；本表只承载 filestore 不知道的**平台语义**——会话归属、
+	// 分工（附件链路设计 §3.1）：字节落盘 / 内容寻址去重 / `core_file_blob`、`core_file`、
+	// `core_file_upload` 三表归 golib `filestore`；本表只承载 filestore 不知道的**平台语义**——会话归属、
 	// 投递形态（kind）、生命周期（state）、探测后的真实 MIME、用户可见文件名。
 	TableNameAttachment = "attachments"
 )
@@ -28,7 +28,7 @@ const (
 	AttachmentStatePending = "pending"
 	// AttachmentStateLinked 已挂到某一轮（不可撤）。
 	AttachmentStateLinked = "linked"
-	// AttachmentStateOrphan 超过 TTL 仍未挂载，由清扫置此态并删 blob。
+	// AttachmentStateOrphan 超过 TTL 仍未挂载，由清扫置此态并软删对应 File 记录（v1.43.7 起 blob 保留）。
 	AttachmentStateOrphan = "orphan"
 )
 

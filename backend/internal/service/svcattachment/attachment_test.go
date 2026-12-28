@@ -33,7 +33,10 @@ func (f *fakeStore) DeleteAttachmentRow(_ context.Context, id string) error {
 	return nil
 }
 
-// fakeBlob 内存版 BlobStore（按 uploadID 存字节 + 上传时声明的 MIME）。
+// fakeBlob 内存版 BlobStore（按 uploadID 存字节 + 返回给用例的 MIME）。
+//
+// mime 模拟 golib v1.43.7 的**内容识别**结果（真实实现由 filestore 回读字节判定，不是
+// 客户端声明）；用例需要时可不经 Upload 直接改 f.mime[id] 来模拟服务端识别结果。
 type fakeBlob struct {
 	data   map[string][]byte
 	mime   map[string]string
@@ -185,19 +188,43 @@ func TestRegisterLargeImageKindImage(t *testing.T) {
 	}
 }
 
-// TestRegisterFakeImageLargeRejected 大文件同样要能判出伪装图（别为了修 bug 把门禁放宽）。
-func TestRegisterFakeImageLargeRejected(t *testing.T) {
+// TestRegisterUnsupportedImageTypeRejected：golib 内容识别为 image/* 但不在四类白名单
+// （例如 BMP）时，Register 仍按 attachment_unsupported_type 拒绝（别为了升级把图片门禁放宽）。
+func TestRegisterUnsupportedImageTypeRejected(t *testing.T) {
 	svc, _, bl := newSvc()
-	data := bytes.Repeat([]byte("not a png at all "), 40) // 680 字节，声明 image/png
+	data := append([]byte("BM"), bytes.Repeat([]byte{0x00}, 680)...) // 682 字节，BMP 头
 	detail, err := bl.Upload(context.Background(), BlobUploadRequest{
-		Name: "fake.png", Size: int64(len(data)), MimeType: "image/png", Reader: bytes.NewReader(data),
+		Name: "pic.bmp", Size: int64(len(data)), MimeType: "image/bmp", Reader: bytes.NewReader(data),
 	})
 	if err != nil {
 		t.Fatalf("落字节失败：%v", err)
 	}
-	_, err = svc.Register(context.Background(), detail.FileID, "fake.png")
+	bl.mime[detail.FileID] = "image/bmp" // 模拟 golib 内容识别结果
+	_, err = svc.Register(context.Background(), detail.FileID, "pic.bmp")
 	if err == nil || codeOf(t, err) != 40001 || !strings.Contains(err.Error(), "attachment_unsupported_type") {
-		t.Fatalf("伪装图应 40001 attachment_unsupported_type，got %v", err)
+		t.Fatalf("不在白名单的 image/* 应 40001 attachment_unsupported_type，got %v", err)
+	}
+}
+
+// TestRegisterUnknownBytesBecomeDocument：v1.43.7 起 Register 不再有「客户端声明 MIME」，
+// golib 对非图片/非文本的随机字节识别为 application/octet-stream → 按 document 收，
+// 不再走「伪装图」拒绝分支（那是进程内 Upload 按调用方声明才有的入口）。
+func TestRegisterUnknownBytesBecomeDocument(t *testing.T) {
+	svc, _, bl := newSvc()
+	data := append([]byte("not a png at all"), 0x00, 0x01, 0x02)
+	detail, err := bl.Upload(context.Background(), BlobUploadRequest{
+		Name: "fake.png", Size: int64(len(data)), MimeType: "application/octet-stream", Reader: bytes.NewReader(data),
+	})
+	if err != nil {
+		t.Fatalf("落字节失败：%v", err)
+	}
+	bl.mime[detail.FileID] = "application/octet-stream" // 模拟 golib 内容识别结果
+	resp, err := svc.Register(context.Background(), detail.FileID, "fake.png")
+	if err != nil {
+		t.Fatalf("无客户端声明时未知字节应按 document 收，got %v", err)
+	}
+	if resp.Kind != model.AttachmentKindDocument {
+		t.Fatalf("未知字节应 kind=document，got %q", resp.Kind)
 	}
 }
 

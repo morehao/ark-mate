@@ -55,6 +55,9 @@ type OfficeConverter interface {
 }
 
 // BlobUploadRequest 写字节的入参（与 svcattachment 解耦 filestore 的具体类型）。
+//
+// MimeType 仅作提示：golib v1.43.7 的 filestore 由内容识别 MIME，BlobDetail.MimeType 是
+// 服务端识别结果（不是这里传的声明值）。
 type BlobUploadRequest struct {
 	ContentHash string
 	Name        string
@@ -130,7 +133,7 @@ var imageMimeWhitelist = map[string]bool{
 // Upload 上传一个文件。
 //
 // 顺序（fail-closed）：读全字节到内存（受 MaxBytes 约束，边读边计数超限即拒）→ 判空 → 真实类型探测
-// （magic bytes；图片严格白名单，文档不设白名单）→ 服务端算 sha256 → filestore 落字节并去重 →
+// （magic bytes；图片严格白名单，文档不设白名单）→ 服务端算 sha256 → filestore 落字节并按内容全局去重 →
 // 落一条 attachments{pending} 行。
 //
 // **文件字节在内存里过一遍**：首版单文件 ≤ 20 MiB，内存可承受；换来的是"先判类型再落盘"（伪装图不落 blob）。
@@ -166,7 +169,8 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 	sum := sha256.Sum256(data)
 	contentHash := hex.EncodeToString(sum[:])
 
-	// 6) 落字节（filestore 边写边校验哈希、按内容去重）。
+	// 6) 落字节（golib v1.43.7：边写边算实际 SHA-256/大小/内容 MIME，校验预期值后按内容全局去重；
+	//    MimeType 只是提示，detail.MimeType 是服务端识别结果）。
 	detail, err := s.blobs.Upload(ctx, BlobUploadRequest{
 		ContentHash: contentHash,
 		Name:        name,
@@ -177,7 +181,7 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 	if err != nil {
 		return nil, code.Errorf(code.Internal, "保存附件字节失败: %v", err)
 	}
-	// 7) 落一条 pending 业务索引行。
+	// 7) 落一条 pending 业务索引行（附件自己的 MIME 用上面探测出的 probedMime）。
 	entity := model.AttachmentEntity{
 		ID:        objid.New(objid.Attachment),
 		UploadID:  detail.FileID,
@@ -201,7 +205,14 @@ func (s *attachmentSvc) Upload(ctx context.Context, fileName, declaredName, decl
 // Register 从已落 filestore 的字节建附件业务索引（收口后的 HTTP `POST /attachments {file_id}`）。
 //
 // 顺序（fail-closed）：按 fileID 取 FileDetail（不存在 → attachment_not_found）→ 打开字节探测真实类型
-// （伪装图在此按 magic 拒：attachment_unsupported_type；字节已落 filestore，但不入索引）→ 落 pending 行。
+// （图片严格白名单，按 magic 判；服务端识别为 image/* 但不在四类白名单 → attachment_unsupported_type，
+// 字节已落 filestore 但不入索引）→ 落 pending 行。
+//
+// **v1.43.7 口径**：`detail.MimeType` 由 golib 按**内容识别**（`http.DetectContentType`），
+// 不再有客户端声明值可采信。因此这里把它作为「像图片的提示」传给 probeType：只有服务端识别出
+// image/* 且 magic 不在四类白名单时才拒；无法识别的随机字节会被 golib 识别为
+// application/octet-stream，按 document 收（没有客户端声明可对照，不再存在「声明图但字节不是图」
+// 这一入口；进程内 Upload 仍按调用方声明拒伪装图）。
 // **不重算哈希**：去重与 sha256 已由 filestore 在上传时算好（ContentHash），这里直接用。
 func (s *attachmentSvc) Register(ctx context.Context, fileID, declaredName string) (*dtoattachment.AttachmentResp, error) {
 	if strings.TrimSpace(fileID) == "" {
@@ -211,7 +222,7 @@ func (s *attachmentSvc) Register(ctx context.Context, fileID, declaredName strin
 	if err != nil {
 		return nil, code.Errorf(code.NotFound, "attachment_not_found: 文件 %s 不存在或不可读: %v", fileID, err)
 	}
-	// 打开字节判真实类型（不信上传时声明的 MIME）。只读前 512 字节判魔数：
+	// 打开字节判真实类型（信字节、不信任何声明）。只读前 512 字节判魔数：
 	// 注意必须用 readHead（截断读），**不能**用 readAllLimited——后者对超限返回 (nil, errTooLarge)，
 	// 会把"文件比 512 字节长"误判成"读不到文件头"，进而把任何正常大图当成伪装图拒掉。
 	rc, _, err := s.blobs.Open(ctx, fileID)
@@ -223,10 +234,10 @@ func (s *attachmentSvc) Register(ctx context.Context, fileID, declaredName strin
 	if err != nil {
 		return nil, code.Errorf(code.Internal, "读取文件头部失败: %v", err)
 	}
-	kind, probedMime := probeType(head, detail.MimeType)
+	kind, probedMime := probeType(head, detail.MimeType) // detail.MimeType = golib 内容识别结果
 	if kind == "invalid_image" {
 		return nil, code.Errorf(code.InvalidRequest,
-			"attachment_unsupported_type: 图片必须是 png/jpeg/webp/gif 之一（按文件头判定，声明=%q）", detail.MimeType)
+			"attachment_unsupported_type: 图片必须是 png/jpeg/webp/gif 之一（按文件头判定，服务端识别 MIME=%q）", detail.MimeType)
 	}
 	name := sanitizeName(declaredName)
 	if name == "" {
@@ -265,8 +276,9 @@ func (s *attachmentSvc) Delete(ctx context.Context, id string) (*dtoattachment.A
 	if entity.State == model.AttachmentStateLinked {
 		return nil, code.Errorf(code.Conflict, "attachment_linked: 已挂到某一轮的附件不可撤")
 	}
-	// 先删字节（记录），再删业务行；Delete 对"记录已不在"幂等——这里 best-effort 忽略错误，
-	// 行删掉后即使 blob 残留也由孤儿清扫/下一轮同内容上传重建兜住。
+	// 先软删 filestore File 记录（v1.43.7 起 Delete 只软删 File、不回收物理 blob），再删业务行；
+	// Delete 对"记录已不在"幂等——这里 best-effort 忽略错误。行删掉后即使 blob 残留也无妨：
+	// Blob 是全局内容登记，下一轮同内容上传会复用同一 Blob。
 	_ = s.blobs.Delete(ctx, entity.UploadID)
 	if err := s.st.DeleteAttachmentRow(ctx, id); err != nil {
 		return nil, code.Errorf(code.Internal, "删除附件失败: %v", err)

@@ -84,8 +84,8 @@ func TestMigrationV32FromV31PreservesData(t *testing.T) {
 }
 
 // TestFilestoreMigrateIdempotent `filestore.Migrate`（建 core_file*）幂等：连开两次不报错，
-// 两表都在（本仓对 golib AutoMigrate 的显式例外的判据）。golib v1.43.5 起是
-// core_file（逻辑文件）+ core_file_blob（物理内容）两表。
+// 三表都在（本仓对 golib AutoMigrate 的显式例外的判据）。golib v1.43.7 起是全局去重三表：
+// core_file_blob（全局内容登记）+ core_file（业务引用）+ core_file_upload（上传任务）。
 func TestFilestoreMigrateIdempotent(t *testing.T) {
 	s := openTestDB(t)
 	if err := attachmentstore.Migrate(s.DB()); err != nil {
@@ -94,7 +94,7 @@ func TestFilestoreMigrateIdempotent(t *testing.T) {
 	if err := attachmentstore.Migrate(s.DB()); err != nil {
 		t.Fatalf("第二次 filestore.Migrate（应幂等）: %v", err)
 	}
-	for _, tbl := range []string{"core_file", "core_file_blob"} {
+	for _, tbl := range []string{"core_file", "core_file_blob", "core_file_upload"} {
 		var n int
 		if err := s.db.Raw(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, tbl).
 			Row().Scan(&n); err != nil || n != 1 {
