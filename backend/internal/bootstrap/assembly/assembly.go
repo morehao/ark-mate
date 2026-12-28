@@ -235,14 +235,15 @@ func (as *assembly) startStore(ctx context.Context) error {
 				return fatalErr("serve: 创建 DB 目录 %s: %v", dir, err)
 			}
 		}
-		opened, err := store.Open(cfg.DBPath)
+		opened, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 		if err != nil {
 			return fatalErr("serve: 打开持久层 %s: %v", cfg.DBPath, err)
 		}
 		as.st = opened
-		// 附件字节存储（v32）：core_file / core_file_blob 两表由 golib filestore 建——这是
-		// 本仓「不用 gorm AutoMigrate」纪律的**唯一显式例外**（事实源在组件里，已登记进
-		// docs/agents/build-and-runtime.md）。在自管迁移（store.Open 里）之后调一次，幂等。
+		// 附件字节存储（v32）：core_file_blob / core_file / core_file_upload 三表由 golib
+		// filestore 建——这是本仓「不用 gorm AutoMigrate」纪律的**唯一显式例外**（事实源在
+		// 组件里，已登记进 docs/agents/build-and-runtime.md）。在自管迁移（store.Open 里，
+		// 含 v45/v46 的旧 filestore 表转换）之后调一次，幂等。
 		if err := attachmentstore.Migrate(opened.DB()); err != nil {
 			return fatalErr("serve: 建附件存储表（core_file*）: %v", err)
 		}

@@ -184,7 +184,7 @@ var _ = model.LibraryNodeEntity{}
 //
 // 返回的 cleanup 负责关库；调用方（`mate mcp material`）在进程退出前调用它。
 func MaterialMCPHandler(cfg config.Config) (mcp.Handler, func() error, error) {
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -13,7 +13,8 @@ import (
 // MarkOrphan（清扫）。别处不得直接写 `attachments`（守卫 G2 钉住「只有一处 Insert 调用方」）。
 //
 // 「附件行 ↔ filestore 逻辑文件行」的一致性由调用方（svcattachment）保证：先 `filestore.Upload`
-// 拿到 File.ID，再 `Insert`；删先删行再 `filestore.Delete`。doctor 的 missing/unreadable 兜坏数据。
+// 拿到 File.ID，再 `Insert`；删先 `filestore.Delete`（v1.43.7 起只软删 File、不回收物理 blob）
+// 再删业务行。doctor 的 missing/unreadable 兜坏数据。
 
 // InsertAttachment 插入一条附件行（唯一写入点之一）。
 //
@@ -70,7 +71,8 @@ func (s *Store) LinkAttachment(ctx context.Context, id, sessionID string) error 
 	return nil
 }
 
-// DeleteAttachmentRow 删除一条附件行（不存在视为已删，幂等）。物理 blob 由调用方走 filestore.DeleteFile。
+// DeleteAttachmentRow 删除一条附件行（不存在视为已删，幂等）。对应 filestore File 由调用方
+// 走 filestore.Delete 软删（blob 全局共享、不回收物理对象）。
 func (s *Store) DeleteAttachmentRow(ctx context.Context, id string) error {
 	return s.attachments.Delete(ctx, id, "")
 }

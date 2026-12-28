@@ -27,7 +27,7 @@ export interface PreviewBodyProps {
   /** 原始字节大小（给状态页展示）。 */
   sizeBytes?: number
   /**
-   * mate 体系 file_id（= core_file_upload.id），由 PreviewProvider 注入。
+   * mate 体系 file_id（= core_file.id），由 PreviewProvider 注入。
    * renderer 模式的渲染器（如 Office 先经服务端转 PDF）需要它作转换入参——
    * content 里的 { url } 是存储 key 签名链接，无法可靠还原 file_id。
    */

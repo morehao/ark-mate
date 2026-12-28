@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/morehao/ark-mate/internal/config"
@@ -91,7 +92,7 @@ func checkReadModelRebuild(opts doctorOptions) []doctorCheck {
 	if strings.TrimSpace(opts.DBPath) == "" {
 		return []doctorCheck{{name, doctorWarn, "未配置库文件路径（MATE_DB）：没有可重建的落点"}}
 	}
-	st, err := store.Open(opts.DBPath)
+	st, err := store.Open(opts.DBPath, store.WithAttachmentBaseDir(filepath.Join(opts.Home, "attachments")))
 	if err != nil {
 		return []doctorCheck{{name, doctorFail, "打开库（读写）失败：" + err.Error()}}
 	}

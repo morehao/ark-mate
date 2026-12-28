@@ -40,23 +40,26 @@ func readHead(r io.Reader, n int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, n))
 }
 
-// probeType 按文件头（magic bytes）判定真实类型，**不信客户端声明**。
+// probeType 按文件头（magic bytes）判定真实类型，**不信声明值**。
 //
 // 返回 (kind, mime)：
 //   - 命中图片白名单（png/jpeg/webp/gif）→ ("image", 真实 mime)；
 //   - 否则 → ("document", 尽力而为了 mime，探测不出就 application/octet-stream)；
-//   - **声明是图片但字节不是四种之一** → ("invalid_image", "")，调用方据此拒（attachment_unsupported_type）。
+//   - **mimeHint 是 image/* 但字节不是四种之一** → ("invalid_image", "")，调用方据此拒（attachment_unsupported_type）。
 //
-// 关键：一个"声明成 image/png 但字节是随机数据"的文件必须被拒，因为它要进 ACP image 块，
-// 必须真图。判据只看**字节**，声明值只在"要不要当图片校验"这一处决定走哪条分支。
-func probeType(data []byte, declaredMime string) (kind, mime string) {
+// 关键：要进 ACP image 块的文件必须真图（四种白名单之一），判据只看**字节**。
+// mimeHint 只在「要不要按图片校验」这一处决定走哪条分支，来源有两处：
+//   - Upload（进程内/MCP）：调用方声明值（`declaredMime`）——声明是图但字节不是四类之一 → 拒；
+//   - Register（HTTP `POST /attachments`）：golib v1.43.7 按内容识别出的 `detail.MimeType`
+//     （无客户端声明）——识别为 image/* 但不在四类白名单 → 拒。
+func probeType(data []byte, mimeHint string) (kind, mime string) {
 	real, ok := sniffImageMime(data)
-	declaredIsImage := strings.HasPrefix(strings.ToLower(strings.TrimSpace(declaredMime)), "image/")
+	hintIsImage := strings.HasPrefix(strings.ToLower(strings.TrimSpace(mimeHint)), "image/")
 	if ok {
 		return "image", real
 	}
-	if declaredIsImage {
-		// 声明是图，但字节不是四类之一 → 伪装图，拒。
+	if hintIsImage {
+		// 提示是图，但字节不是四类之一 → 不支持/伪装图，拒。
 		return "invalid_image", ""
 	}
 	// 文档：不设类型白名单；尽力探测 MIME 供预览 Content-Type。

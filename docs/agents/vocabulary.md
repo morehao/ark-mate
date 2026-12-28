@@ -76,7 +76,7 @@ memory 模式写入断言 ×1）、解包 3 处（原生恢复 ×2、探测 resu
 
 | 词 | 指 | 落点 | 机器判据 |
 |---|---|---|---|
-| `attachments`（表） | **平台附件业务索引**：会话归属 + 投递形态（`kind`）+ 生命周期（`state`）+ 探测后 MIME + 用户文件名。**字节/去重/`core_file`·`core_file_blob` 两表归 golib `filestore`**（v1.43.5 起：`core_file` 逻辑文件、`core_file_blob` 物理内容），本表不存字节 | 表 `attachments`（v32）、`model.AttachmentEntity`、`dao.AttachmentDao`、`dtoattachment`/`svcattachment`/`ctrattachment`/`dtoattachment`、`objid.Attachment`（`att_` 前缀） | `attachment_table_test.go` 的 G1（列名+类型冻结 + 实体标签逐列一致）；G2（唯一写入点） |
+| `attachments`（表） | **平台附件业务索引**：会话归属 + 投递形态（`kind`）+ 生命周期（`state`）+ 探测后 MIME + 用户文件名。**字节/去重/`core_file_blob`·`core_file`·`core_file_upload` 三表归 golib `filestore`**（v1.43.7 起：`core_file_blob` 全局内容登记、`core_file` 业务引用、`core_file_upload` 上传任务），本表不存字节 | 表 `attachments`（v32）、`model.AttachmentEntity`、`dao.AttachmentDao`、`dtoattachment`/`svcattachment`/`ctrattachment`/`dtoattachment`、`objid.Attachment`（`att_` 前缀） | `attachment_table_test.go` 的 G1（列名+类型冻结 + 实体标签逐列一致）；G2（唯一写入点） |
 | `attachment_id`（外形 `att_…`） | **平台附件行身份**（指向 `attachments.id`），不是 blob 身份。指向 filestore upload 行的内部指针叫 `upload_id`（= `core_file.id`，**不过 wire**） | `attachments.id`、请求体 `attachments: ["att_…"]` | 同 `_id` 通则：`_id` 指"指向某表 `id`"，`attachments.upload_id` → `core_file.id` |
 
 **一列一义**：`kind` 只表达投递形态（`image`|`document`），不表达 MIME（MIME 只在 `mime_type`）；`state` 只表达生命周期（`pending`|`linked`|`orphan`）。**`attachments` 是本仓对 golib AutoMigrate 的唯一显式例外之外的表**——`core_file*` 走 `filestore.Migrate`（已登记 build-and-runtime.md），`attachments` 仍走自管迁移 v32。

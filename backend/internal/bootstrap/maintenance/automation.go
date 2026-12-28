@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/morehao/ark-mate/internal/config"
@@ -55,7 +56,7 @@ func automationImport(args []string) {
 
 	cfg, _ := config.MustLoad()
 	root := automationRoot(cfg, *dir)
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "automation import: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)
@@ -95,7 +96,7 @@ func automationExport(args []string) {
 		fmt.Fprintln(os.Stderr, "automation export: Automation 目录为空（用 --dir 指定，或设置 MATE_AUTOMATIONS）")
 		os.Exit(2)
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "automation export: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)

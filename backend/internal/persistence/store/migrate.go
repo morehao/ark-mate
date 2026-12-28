@@ -772,7 +772,7 @@ var schemaMigrations = []migration{
 	migrationV31,
 
 	// v32 的版本步本体在 `migrate_v32.go`（新增 `attachments` 附件业务索引表：会话归属 +
-	// 投递形态 + pending/linked/orphan 生命周期。**字节落盘与 core_file* 两表由 golib filestore
+	// 投递形态 + pending/linked/orphan 生命周期。**字节落盘与 core_file* 三表由 golib filestore
 	// 负责、不在本步**——理由写在该文件头）。
 	migrationV32,
 
@@ -829,6 +829,11 @@ var schemaMigrations = []migration{
 	// core_file_upload→core_file、file_id→blob_id、upload_id→multipart_upload_id、索引改名——
 	// filestore.Migrate 只建新表不转旧表，理由写在该文件头）。
 	migrationV45,
+
+	// v46 本体在 migrate_v46.go（golib filestore v1.43.7 的全局去重三表：两表→三表 +
+	// 按实际 SHA-256 回填 Blob/File + 新建空上传任务表 core_file_upload；v1.43.7 的
+	// filestore.Migrate 会把旧两表判为 legacy 拒绝启动，理由写在该文件头）。
+	migrationV46,
 }
 
 // latestSchemaVersion 当前支持的最新 schema 版本。

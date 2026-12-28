@@ -30,10 +30,17 @@ import (
 // 参照 golib v1.43.5 的 fresh schema，用字面量）。`RENAME COLUMN` 会改写引用该列的
 // 索引定义，故先改列名再重建索引。
 //
-// **条件执行（`apply`）**：迁移内核按版本号无条件重放 v1..v45，新库（还没有任何
+// **条件执行（`apply`）**：迁移内核按版本号无条件重放 v1..v46，新库（还没有任何
 // filestore 表）上这几条 `ALTER TABLE` 会因表不存在而整步失败。所以本步放在 `apply`
-// 里先探测：只有 `core_file_upload` 这个**旧表**在才执行改名；不在就直接返回（新库
-// 稍后由 `attachmentstore.Migrate` → `filestore.Migrate` 建新 schema）。
+// 里先探测，且**必须按列判旧 schema，不能按表名判**：golib v1.43.7 又启用了
+// `core_file_upload` 这个表名，但它现在是**上传任务表**（有 `mode` 列、没有旧列
+// `upload_id`）。只按 `HasTable("core_file_upload")` 判会把 v1.43.7 新库误认成旧库，
+// 进而对 `core_file` / `core_file_upload` 做旧改名。
+//
+// 判定口径：
+//   - 没有 `core_file_upload` 表 → 新库 / v1.43.5 两表 / v1.43.7 三表，本步不动；
+//   - 有 `core_file_upload` 且有 `mode` 列（且无旧 `upload_id`）→ v1.43.7 上传任务表，本步不动；
+//   - 有 `core_file_upload` 且有旧 `file_id` / `upload_id` 列（无 `mode`）→ 旧 v1.41.2 schema，执行改名。
 //
 // 语句里的表名/列名/索引名都是**字面量**（与 v15–v44 同一纪律：版本步只许写当时那一版
 // 的名字，绝不引用 `model.TableName*` 或 Go 字段名）。
@@ -53,15 +60,22 @@ func migrateV45(ctx context.Context, tx *gorm.DB, _ *Store) error {
 	m := db.Migrator()
 
 	if !m.HasTable("core_file_upload") {
-		// 新库（golib filestore 表尚未建）或已在 v1.43.5 的新 schema（无 core_file_upload）
-		// —— 都不需要改名。新 schema 由随后 `attachmentstore.Migrate` 的 filestore.Migrate 建/补齐。
+		// 新库（golib filestore 表尚未建）或 v1.43.5 两表 / v1.43.7 三表（无旧上传表）
+		// —— 都不需要改名。两表→三表由 v46 做；空库由随后 `attachmentstore.Migrate` 建表。
 		return nil
+	}
+	if m.HasColumn("core_file_upload", "mode") && !m.HasColumn("core_file_upload", "upload_id") {
+		// golib v1.43.7 的新 `core_file_upload`（上传任务表）：同名不同物，绝不能当旧表改名。
+		return nil
+	}
+	if m.HasColumn("core_file_upload", "mode") {
+		return fmt.Errorf("v45: core_file_upload 同时含新列 mode 与旧列 upload_id（混合 schema，拒绝改名）")
 	}
 	if !m.HasTable("core_file") {
 		return fmt.Errorf("v45: 旧 filestore schema 不完整：有 core_file_upload 但没有 core_file")
 	}
 	if !m.HasColumn("core_file_upload", "file_id") || !m.HasColumn("core_file_upload", "upload_id") {
-		return fmt.Errorf("v45: core_file_upload 缺少旧列 file_id/upload_id（schema 形态与预期不符）")
+		return fmt.Errorf("v45: core_file_upload 既无新列 mode，也缺少旧列 file_id/upload_id（schema 形态与预期不符）")
 	}
 
 	stmts := []string{

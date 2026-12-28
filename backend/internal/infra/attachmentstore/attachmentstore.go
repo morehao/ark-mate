@@ -2,8 +2,10 @@
 // 收在一个端口后面，实现 `domain/attachment` 的解析端口，供装配根注给用例。
 //
 // 为什么单独成包（而不是让 svc/sessionruntime 直接用 filestore）：
-//   - **字节落盘去重复用 golib**（设计 §3.1）：`Upload` 边写边算 SHA-256 并按哈希去重、
-//     `Open(id)` 回流、`Delete(id)` 删记录且按去重规则回收 blob——这些都不该平台自己造；
+//   - **字节落盘去重复用 golib**（设计 §3.1）：`Upload` 由服务端回读内容算 SHA-256、
+//     大小与 MIME，并按内容哈希全局去重复用 Blob；`Open(id)` 回流；golib v1.43.7 起
+//     `Delete(id)` **只软删 File 记录**，不再回收物理对象（引用计数逻辑已删，Blob 全局共享）
+//     ——这些都不该平台自己造；
 //   - **平台语义不外泄**：会话归属 / kind / state / 生命周期在 `attachments` 表（`persistence/store`），
 //     本包只管「字节这一层的读写」，不碰业务状态机；
 //   - 本地驱动 `BaseDir=<MATE_HOME>/attachments`：文件只落平台自己的数据目录，**绝不写用户工作区**（§5.3.2）。
@@ -85,21 +87,27 @@ func New(db *gorm.DB, opts Options) (*Store, error) {
 	return &Store{fs: fs, baseDir: filepath.Clean(opts.BaseDir)}, nil
 }
 
-// Migrate 建/补齐 `core_file`、`core_file_blob` 两表（幂等）。启动期在自管迁移之后调一次。
+// Migrate 建/补齐 `core_file_blob`、`core_file`、`core_file_upload` 三表（幂等）。
+// 启动期在自管迁移之后调一次。
 //
-// 这是本仓「不用 gorm AutoMigrate」纪律的**唯一**例外（且只对 core_file* 两张 golib 组件表），
+// 这是本仓「不用 gorm AutoMigrate」纪律的**唯一**例外（且只对 core_file* 三张 golib 组件表），
 // 事实源在 golib；已登记进 docs/agents/build-and-runtime.md。
 //
-// golib v1.43.5 的 filestore 把物理内容拆到 `core_file_blob`、逻辑文件留在 `core_file`：
-// Migrate 只建新表，不转换旧表——旧库的表改名由自管迁移 v45（migrate_v45.go）一次性完成，
-// 必须在本函数之前跑。
+// 三个版本步的边界：
+//   - golib v1.43.5 把物理内容拆到 `core_file_blob`、逻辑文件留在 `core_file`（v45 做旧表改名）；
+//   - golib v1.43.7 改为全局去重三表：`core_file_blob`（全局内容登记，无 app_id）、
+//     `core_file`（业务引用）、`core_file_upload`（**上传任务表**，不是 v1.43.5 前那张旧的
+//     `core_file_upload`）——两表→三表与数据回填由自管迁移 v46（migrate_v46.go）完成；
+//   - 本函数只建/补齐目标三表，不转换旧表：旧两表仍会报 "legacy or mixed schema" 拒绝启动，
+//     所以 v45、v46 必须在本函数之前跑（`store.Open` 的自管迁移链已保证）。
 func Migrate(db *gorm.DB) error {
 	return filestore.Migrate(db)
 }
 
 // UploadRequest 是「把一段字节写入存储并留一条上传记录」的入参。
 //
-// ContentHash 若形如 64 位十六进制，filestore 会校验它与实测一致（防污染去重表）。
+// ContentHash 是可选预期值（64 位十六进制 SHA-256；filestore 永远回读实测并校验）。
+// MimeType 仅作提示：golib v1.43.7 由内容识别 MIME，返回的 File.MimeType 是服务端识别结果。
 type UploadRequest struct {
 	ContentHash string
 	Name        string
@@ -132,7 +140,11 @@ func (s *Store) Get(ctx context.Context, uploadID string) (*filestore.File, erro
 	return s.fs.Get(ctx, uploadID)
 }
 
-// Delete 删一条上传记录（物理 blob 是否真删由 filestore 引用计数决定）。
+// Delete 软删一条 File 记录（只置 `core_file.deleted_at`）。
+//
+// golib v1.43.7 起全局去重：Blob 是跨 File 共享的内容登记，filestore 不再做引用计数，
+// 也不回收物理对象。删除后该 File 对 filestore.Get/Open 不可见，但 `core_file_blob` 行与
+// 磁盘对象原样保留（同内容再次上传会复用既有 Blob）。
 func (s *Store) Delete(ctx context.Context, uploadID string) error {
 	return s.fs.Delete(ctx, uploadID)
 }
@@ -180,8 +192,12 @@ type BlobStat struct {
 	Error error
 }
 
-// InspectBlob 只读地检查一条 upload 在磁盘上的可达性：查 core_file / core_file_blob（只 SELECT）
+// InspectBlob 只读地检查一条 File 在磁盘上的可达性：查 core_file / core_file_blob（只 SELECT）
 // + os.Stat blob。**不建表、不写盘、不构造驱动**——doctor 以 mode=ro 打开库时也必须能跑。
+//
+// `core_file` 的 `deleted_at` 非空（v1.43.7 起 Delete 只软删 File）不算可达：filestore.Get
+// 会返回 ErrFileNotFound，继续按「有行」报可达会让体检假绿。orphan 附件本就对应软删 File，
+// 由 doctor 侧跳过（见 internal/drivers/mechanism/doctor/attachments.go）。
 //
 // baseDir = `<MATE_HOME>/attachments`（与运行期 New 一致），用于把 StorageURI 翻成磁盘路径。
 func InspectBlob(ctx context.Context, db *gorm.DB, baseDir, uploadID string) BlobStat {
@@ -190,12 +206,12 @@ func InspectBlob(ctx context.Context, db *gorm.DB, baseDir, uploadID string) Blo
 		out.Error = fmt.Errorf("attachmentstore.InspectBlob: db is nil")
 		return out
 	}
-	// core_file.blob_id → core_file_blob.storage_uri。
+	// core_file.blob_id → core_file_blob.storage_uri（三表形态下 core_file 仍保留 blob_id）。
 	var row struct {
 		BlobID string
 	}
 	res := db.WithContext(ctx).Raw(
-		`SELECT blob_id FROM core_file WHERE id = ?`, uploadID).Scan(&row)
+		`SELECT blob_id FROM core_file WHERE id = ? AND deleted_at IS NULL`, uploadID).Scan(&row)
 	if res.Error != nil {
 		out.Error = res.Error
 		return out

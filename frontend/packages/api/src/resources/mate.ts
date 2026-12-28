@@ -505,11 +505,14 @@ export const importSkillPackage = (file: File): Promise<SkillWriteResp> => {
 
 // ——— 文件上传（P0′ 收口：全局唯一收字节端点 POST /files）———
 //
-// 上传两步式：① `POST /mate/files` 收字节（ginupload 提供，需 content_hash）→ file_id；
+// 上传两步式：① `POST /mate/files` 收字节（ginupload 提供；content_hash 是可选预期值，
+// 服务端仍回读实测校验 SHA-256/大小/MIME）→ file_id（= core_file.id）；
 // ② 业务模块建索引（附件 `POST /mate/attachments {file_id}` / 资料库 `POST /mate/materials/nodes`）。
-// 字节落 <MATE_HOME>/attachments（filestore 内容寻址去重），不写工作区。
+// 字节落 <MATE_HOME>/attachments（golib v1.43.7 全局内容寻址去重），不写工作区。
+// 分片/预签名直传任务走 `/uploads`（`POST /uploads` → `/uploads/:uploadID/{presign-url,parts,complete}`），
+// 旧的 `/files/multipart`、`/files/exists-by-hash` 已在 v1.43.7 移除。
 
-/** 计算文件 SHA-256（十六进制）。小文件直算；大文件分片路径留后续（当前先直算）。 */
+/** 计算文件 SHA-256（十六进制）：作为 `POST /files` 的可选预期哈希（content_hash）。小文件直算。 */
 export const sha256Hex = async (file: File): Promise<string> => {
   const buf = await file.arrayBuffer()
   const digest = await crypto.subtle.digest('SHA-256', buf)
@@ -518,15 +521,19 @@ export const sha256Hex = async (file: File): Promise<string> => {
     .join('')
 }
 
-/** `POST /files` 的响应（file_id = core_file_upload.id）。 */
+/** `POST /files` 的响应（ginupload v1.43.7 `fileDetailResponse`；file_id = core_file.id）。 */
 export interface UploadedFile {
   file_id: string
+  content_hash: string
   name: string
+  scene: string
+  size: number
   mime_type: string
-  status: string
+  created_at: string
+  updated_at: string
 }
 
-/** 唯一收字节端点：算 hash → `POST /mate/files` → file_id。 */
+/** 唯一收字节端点：算 hash（作为预期值）→ `POST /mate/files` → file_id。 */
 export const uploadFile = async (file: File): Promise<UploadedFile> => {
   const contentHash = await sha256Hex(file)
   const form = new FormData()

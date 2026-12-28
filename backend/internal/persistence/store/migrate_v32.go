@@ -3,13 +3,14 @@ package store
 // 本文件是 **v32**（新增 `attachments` 附件业务索引表）的版本步本体。
 //
 // 为什么需要它：附件链路（设计 .dsh/docs/specs/2026-11-02-attachment-pipeline-design.md §3）
-// 把「字节落盘 / 内容寻址去重 / core_file·core_file_upload 两表」全部复用 golib `filestore`；
-// 但 filestore 不知道「归属哪个会话」「投递形态（image/document）」「pending/linked/orphan 生命周期」
-// ——这些是 agent 平台的业务语义，必须平台自己存一张表。
+// 把「字节落盘 / 内容寻址去重 / core_file_blob·core_file·core_file_upload 三表（v1.43.7 起）」
+// 全部复用 golib `filestore`；但 filestore 不知道「归属哪个会话」「投递形态（image/document）」
+// 「pending/linked/orphan 生命周期」——这些是 agent 平台的业务语义，必须平台自己存一张表。
 //
-// **`core_file` / `core_file_upload` 不在这里建**：它们的 DDL 事实源在 golib 组件，
+// **`core_file_blob` / `core_file` / `core_file_upload` 不在这里建**：它们的 DDL 事实源在 golib 组件，
 // 由启动期 `filestore.Migrate(db)`（AutoMigrate，幂等）建。这是本仓「不用 gorm AutoMigrate」
-// 那条纪律的一个**显式例外**，且只对 core_file* 两张表——已登记进 docs/agents/build-and-runtime.md。
+// 那条纪律的一个**显式例外**，且只对 core_file* 三张表——已登记进 docs/agents/build-and-runtime.md。
+// 旧 filestore 表的转换由 v45/v46（migrate_v45.go / migrate_v46.go）在本步之前完成。
 // `attachments`（平台自己的表）仍走自管迁移，就是本步。
 //
 // 纯 DDL、无数据回填：旧库升级后 `attachments` 为空表，面板/接口显示「还没有附件」。

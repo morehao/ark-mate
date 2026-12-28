@@ -57,7 +57,7 @@ func capabilityImport(args []string) {
 
 	cfg, _ := config.MustLoad()
 	root := capabilityRoot(cfg, *dir)
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "capability import: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)
@@ -101,7 +101,7 @@ func capabilityExport(args []string) {
 		fmt.Fprintln(os.Stderr, "capability export: 能力目录为空（用 --dir 指定，或设置 MATE_CAPABILITIES）")
 		os.Exit(2)
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "capability export: 打开持久层 %s 失败: %v\n", cfg.DBPath, err)
 		os.Exit(1)

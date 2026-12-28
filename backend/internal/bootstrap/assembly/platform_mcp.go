@@ -12,6 +12,7 @@ package assembly
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/morehao/ark-mate/internal/config"
 	"github.com/morehao/ark-mate/internal/core/capability"
@@ -31,7 +32,7 @@ import (
 //
 // 返回的 cleanup 负责关库；调用方（`mate mcp platform`）在进程退出前调用它。
 func PlatformMCPHandler(cfg config.Config) (mcp.Handler, func() error, error) {
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath, store.WithAttachmentBaseDir(filepath.Join(cfg.HomeDir, "attachments")))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -17,10 +17,16 @@ type RowPort interface {
 }
 
 // Sweeper 孤儿附件清扫循环（设计 §6）：扫到 `state=pending AND created_at < now-TTL` 的附件
-// → 置 orphan + 删 blob（记录级）+ WARN 台账。被别的附件引用的同内容 blob 由 filestore 去重规则保留。
+// → 置 orphan + 软删对应 filestore File 记录 + WARN 台账。
+//
+// **v1.43.7 口径**：filestore.Delete 只软删 File（`core_file.deleted_at`），不再回收物理对象
+// （引用计数逻辑已删，`core_file_blob` 是全局共享的内容登记）。所以清扫后：
+//   - 该附件的 File 对 filestore.Get/Open 不可见；
+//   - blob 行与磁盘对象原样保留（同内容再次上传复用同一 Blob，不重复登记）；
+//   - 平台不主动回收物理对象（单机产品不做离线 GC，doctor 只读体检也不因 orphan 的软删 File 报错）。
 type Sweeper struct {
 	rows    RowPort
-	blobs   *Store // 删字节（Delete）；nil = 只置状态不删（理论上不出现）
+	blobs   *Store // 软删 File 记录（Delete，v1.43.7 起不回收 blob）；nil = 只置状态不删（理论上不出现）
 	ttl     time.Duration
 	every   time.Duration
 	started bool
@@ -60,7 +66,7 @@ func (s *Sweeper) loop(ctx context.Context) {
 	}
 }
 
-// sweepOnce 扫一轮：置 orphan + 删 blob + WARN。单条失败不中断其余，但要逐条 WARN（不静默）。
+// sweepOnce 扫一轮：置 orphan + 软删 File 记录 + WARN。单条失败不中断其余，但要逐条 WARN（不静默）。
 func (s *Sweeper) sweepOnce(ctx context.Context) {
 	before := nowUTC().Add(-s.ttl).Format(time.RFC3339Nano)
 	rows, err := s.rows.ListPendingAttachmentsBefore(ctx, before)
@@ -75,12 +81,12 @@ func (s *Sweeper) sweepOnce(ctx context.Context) {
 		}
 		if s.blobs != nil {
 			if derr := s.blobs.Delete(ctx, r.UploadID); derr != nil {
-				// 记录删了、对象删失败：可重建（下次同内容上传覆盖/运维按 core_file_blob 比对清）。
-				glog.Warnw(ctx, "附件孤儿清扫：删字节失败（已置 orphan）", "attachment", r.ID, "upload", r.UploadID, "err", derr)
+				// 记录软删失败：附件行仍已置 orphan，File 记录残留（后续可重试/由 doctor 发现）。
+				glog.Warnw(ctx, "附件孤儿清扫：软删 File 记录失败（已置 orphan）", "attachment", r.ID, "upload", r.UploadID, "err", derr)
 				continue
 			}
 		}
-		glog.Warnw(ctx, "附件孤儿清扫：已清理超时未挂载附件", "attachment", r.ID, "upload", r.UploadID)
+		glog.Warnw(ctx, "附件孤儿清扫：已清理超时未挂载附件（File 记录已软删，blob 保留）", "attachment", r.ID, "upload", r.UploadID)
 	}
 }
 
